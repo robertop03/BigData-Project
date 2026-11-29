@@ -282,3 +282,17 @@ gradle-app.setting
 .metals
 .vscode
 **/.ipynb_checkpoints/*
+
+# Full datasets (stored locally and on S3)
+/datasets/raw/
+/datasets/full/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# Local Python environments
+.venv/
+__pycache__/
