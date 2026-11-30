@@ -22,7 +22,7 @@ services:
     hostname: spark-master
     command: ["-c", "spark-class org.apache.spark.deploy.master.Master --host spark-master --port 7077 --webui-port 8080"]
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:28080:8080"
 
   spark-worker-1:
     <<: *spark
