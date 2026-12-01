@@ -57,7 +57,7 @@ The resulting DataFrames are named `trips` and `zones`. Reading them establishes
 **Operations:**
 
 - `trips.printSchema()` inspects all available field names and Spark data types.
-- `trips.count()` gives the number of records (this operation was also repeated in the size section; it need not be repeated in a streamlined final notebook).
+- `trips.count()` gives the number of records.
 - `trips.select(...).show(10, truncate=False)` displays the six fields most relevant to the job.
 - `zones.printSchema()` and `zones.show(10, truncate=False)` inspect the geographic reference table.
 
@@ -170,27 +170,10 @@ The next logical operation is to create separate filtered DataFrames rather than
 - Non-null location keys are necessary for matching trips to zones. The January sample has no nulls among these two fields, and the distinct IDs were all covered by the lookup.
 - Requiring a positive distance **only for distance-specific measures** avoids deleting otherwise usable trips from counts or duration analyses.
 
-The originally proposed implementation is:
-
-```python
-valid_trips = trips.filter(
-    (F.col("trip_time") > 0)
-    & (F.col("dropoff_datetime") >= F.col("pickup_datetime"))
-    & F.col("PULocationID").isNotNull()
-    & F.col("DOLocationID").isNotNull()
-)
-
-distance_valid_trips = valid_trips.filter(F.col("trip_miles") > 0)
-```
-
 **Expected counts (inferred from the previous diagnostics, not yet confirmed by a shared output of this cell):**
 
 - `valid_trips`: **19,663,928** = 19,663,930 − 2;
 - `distance_valid_trips`: **19,660,644** = 19,663,930 − 3,286.
-
-The notebook copy supplied for this documentation ends after the initial quality checks. Sections 3.4–3.6 are grounded in the **subsequent notebook screenshots shared in the conversation**. The execution output of the proposed cleaning step has **not** been provided, so these two counts must remain marked as expected until checked in the up-to-date notebook.
-
-**Important consistency rule:** the baseline and optimized Scala applications must apply **the same semantic filters**. Faster execution must not change which records contribute to a metric.
 
 ## 5. Conclusions from the January 2024 profiling
 
@@ -201,35 +184,3 @@ The notebook copy supplied for this documentation ends after the initial quality
 5. Of the zero-distance trips, **3,219** have matching origin/destination zone IDs and **67** have different IDs.
 6. Every observed January origin/destination zone ID has a matching key in the lookup table.
 7. A **metric-specific cleaning strategy** is preferable to dropping all rows with any distance anomaly, because departure/arrival counts and distance statistics have different validity requirements.
-
-**What has _not_ been established:** the sizes and schemas of all 2023–2024 files, lookup-key uniqueness, unusual duration outliers, systematic differences between `trip_time` and timestamp-derived durations, data-quality behavior in other months, and whether the full source exceeds 5 GB. These require separate checks.
-
-## 6. Next steps and reproducibility
-
-The following activities are planned **after** initial profiling; they are not claimed as completed here.
-
-1. **Validate the full source inventory.** Enumerate all intended 2023–2024 files; record exact byte sizes and total size; compare schemas and critical field types across months.
-2. **Validate additional data assumptions.** Check whether `zones.LocationID` is unique, examine duration distributions/outliers, and identify exceptional geographic codes before finalizing filters.
-3. **Create a representative, reproducible debugging sample (≤10 MB).** Include observations from multiple months and the lookup CSV; record the deterministic selection procedure, seed, resulting row counts, measured file sizes, and temporal/geographic coverage.
-4. **Separate raw and derived data.** Preserve the original source in the raw area (excluded from Git), commit only the approved compact sample and notebook code, and document each transformation.
-5. **Define the exact analytical indicators.** Specify the time bucket, pickup/arrival semantics, denominator conventions, minimum counts for robust route statistics, and handling of in-zone trips.
-6. **Implement equivalent Spark jobs in Scala.** Use the same cleaning policy and output schema for baseline and optimized implementations. Inspect the **physical plan** to verify the minimum required **two non-sort shuffle operations** instead of assuming that logical joins and groupings always imply a fixed number.
-7. **Evaluate and interpret.** On the AWS cluster, compare timings, shuffle read/write, spills, and stage/task behavior; analyze the mobility indicators with visualizations and explain their meaning and limitations.
-
-### Reproducibility notes
-
-- Notebook runtime: PySpark in the course's Dev Container; the initial session uses `local[2]`.
-- Trip and lookup paths are **absolute within `/workspace`** and must be updated if the checkout is mounted elsewhere.
-- Observed counts above come from **January 2024**, not the planned 2023–2024 combination.
-- Distinct metadata queries and `count`/`show` are Spark actions and may re-read the data; avoid duplicate full scans when refining the notebook.
-- The original large Parquet source should **not** be pushed to GitHub. The full dataset will be managed separately in S3 for AWS deployment.
-- The final source code should make data-quality decisions transparent and testable, rather than embedding unexplained filters.
-
-## 7. References
-
-- NYC Taxi and Limousine Commission, [TLC Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) (official dataset source).
-- Course slides, **BigData 1 Introduction**, _Big Data lifecycle: Acquisition and Extraction / Cleaning, error handling_ (pp. 20–22).
-- Course slides, **BigData 3 Storage**, _File formats / Row-oriented vs Column-oriented / Apache Parquet_ (particularly slides 50–54).
-- Course slides, **BigData Lab 101 Spark basics**, _Spark architecture, SparkSession and lazy evaluation_ (lab material).
-- Course slides, **BigData Lab 102 Spark opt**, _Partitioning and Shuffling_ (lab material).
-- Source notebook: `src/main/python/01_data_understanding.ipynb` and its recorded January outputs, plus additional executed-cell screenshots supplied during development.

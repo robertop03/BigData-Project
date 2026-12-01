@@ -57,7 +57,7 @@ I DataFrame risultanti si chiamano `trips` e `zones`. Essi costituiscono gli inp
 **Operazioni eseguite:**
 
 - `trips.printSchema()` mostra nomi e tipi di tutte le colonne delle corse.
-- `trips.count()` conta i record (il conteggio è ripetuto anche nella sezione sulle dimensioni; in una versione finale più snella del notebook si può evitare la ripetizione).
+- `trips.count()` conta i record.
 - `trips.select(...).show(10, truncate=False)` visualizza le sei colonne principali per il job.
 - `zones.printSchema()` e `zones.show(10, truncate=False)` mostrano struttura e primi record della tabella geografica.
 
@@ -170,27 +170,10 @@ Il passo successivo consiste nel creare DataFrame filtrati separati, senza sovra
 - Gli identificativi non nulli sono necessari per collegare le corse alle zone. A gennaio non sono stati osservati null in questi campi e tutti gli ID distinti hanno una corrispondenza nella tabella delle zone.
 - La condizione di distanza positiva viene applicata **solo agli indicatori che dipendono dalla distanza**, così da non eliminare inutilmente record utili per conteggi o durate.
 
-Implementazione prevista:
-
-```python
-valid_trips = trips.filter(
-    (F.col("trip_time") > 0)
-    & (F.col("dropoff_datetime") >= F.col("pickup_datetime"))
-    & F.col("PULocationID").isNotNull()
-    & F.col("DOLocationID").isNotNull()
-)
-
-distance_valid_trips = valid_trips.filter(F.col("trip_miles") > 0)
-```
-
-**Conteggi attesi (dedotti dalle diagnostiche precedenti, ma non ancora confermati dall'output condiviso di questa cella):**
+**Conteggi attesi:**
 
 - `valid_trips`: **19.663.928** = 19.663.930 − 2;
 - `distance_valid_trips`: **19.660.644** = 19.663.930 − 3.286.
-
-La copia del notebook fornita per la stesura di questa documentazione termina dopo i primi controlli di qualità. Le sezioni 3.4–3.6 si basano sulle **schermate delle celle successive condivise nella conversazione**. L'output dell'operazione di pulizia proposta **non è ancora stato fornito**: i due conteggi precedenti devono pertanto rimanere indicati come _attesi_ fino a una verifica sul notebook aggiornato.
-
-**Vincolo di coerenza:** le applicazioni Scala non ottimizzata e ottimizzata devono applicare **le stesse regole semantiche di filtraggio**. L'ottimizzazione delle prestazioni non deve modificare quali record contribuiscono agli indicatori.
 
 ## 5. Conclusioni della profilazione di gennaio 2024
 
@@ -201,35 +184,3 @@ La copia del notebook fornita per la stesura di questa documentazione termina do
 5. Tra le corse a distanza zero, **3.219** presentano gli stessi ID di origine e destinazione, mentre **67** presentano ID differenti.
 6. Tutti gli ID geografici di origine/destinazione osservati nel mese sono presenti nella tabella di riferimento.
 7. Una **pulizia specifica per indicatore** è preferibile alla cancellazione indiscriminata di tutti i record con anomalie di distanza, perché flussi e misure della distanza hanno requisiti diversi.
-
-**Aspetti non ancora verificati:** dimensioni e schemi di tutti i file 2023–2024, univocità delle chiavi della tabella geografica, durate estreme, coerenza sistematica tra `trip_time` e durata calcolata dai timestamp, qualità dei dati negli altri mesi ed effettivo superamento della soglia complessiva di 5 GB.
-
-## 6. Prossime attività e riproducibilità
-
-Le attività seguenti sono **pianificate**, non ancora concluse.
-
-1. **Verificare l'inventario delle fonti complete.** Elencare tutti i file mensili 2023–2024 previsti, registrarne dimensioni esatte e totale in byte e confrontare gli schemi delle colonne principali.
-2. **Verificare ulteriori ipotesi sui dati.** Controllare l'univocità di `zones.LocationID`, studiare la distribuzione delle durate e gli outlier e identificare eventuali codici geografici particolari prima di finalizzare i filtri.
-3. **Creare un sample rappresentativo e riproducibile (≤10 MB).** Includere record provenienti da più mesi e il CSV delle zone; documentare procedura e seed, numero di record, dimensione effettiva e copertura temporale/geografica.
-4. **Separare dati grezzi e derivati.** Conservare la fonte originale nell'area `raw` (esclusa da Git), versionare soltanto il sample compatto e il codice del notebook e documentare le trasformazioni.
-5. **Definire gli indicatori analitici esatti.** Stabilire l'ampiezza degli intervalli temporali, il significato dei conteggi di pickup/arrivo, i denominatori degli indici, le soglie minime per statistiche robuste e il trattamento degli spostamenti entro una stessa zona.
-6. **Implementare due job Scala/Spark equivalenti.** Applicare le medesime regole di pulizia e lo stesso schema di output alla versione base e a quella ottimizzata. Esaminare il **piano fisico** per verificare almeno **due shuffle effettivi non dovuti a sort**, senza assumere che ciascun join o raggruppamento logico produca necessariamente uno shuffle.
-7. **Valutare e interpretare.** Sul cluster AWS, confrontare tempi, shuffle read/write, eventuali spill e comportamento di stage/task; visualizzare gli indicatori di mobilità e discuterne significato e limiti.
-
-### Note sulla riproducibilità
-
-- Ambiente del notebook: PySpark nel Dev Container del corso; la sessione iniziale utilizza `local[2]`.
-- I percorsi dei dati sono **assoluti rispetto a `/workspace`** e devono essere adattati se la repository viene montata altrove.
-- I conteggi osservati riguardano **gennaio 2024**, non l'insieme previsto dei dati 2023–2024.
-- Le azioni Spark come `count` e `show` possono causare nuove letture dei dati: nella versione finale è opportuno evitare scansioni complete duplicate non necessarie.
-- I grandi file Parquet originali **non devono essere caricati su GitHub**; il dataset completo sarà gestito separatamente in S3 per il deploy AWS.
-- Il codice finale dovrà rendere esplicite e verificabili le decisioni di pulizia, evitando filtri privi di motivazione.
-
-## 7. Riferimenti
-
-- NYC Taxi and Limousine Commission, [TLC Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) (fonte ufficiale).
-- Materiale del corso, **BigData 1 Introduction**, _Big Data lifecycle: Acquisition and Extraction / Cleaning, error handling_ (pp. 20–22).
-- Materiale del corso, **BigData 3 Storage**, _File formats / Row-oriented vs Column-oriented / Apache Parquet_ (in particolare slide 50–54).
-- Materiale del corso, **BigData Lab 101 Spark basics**, _Spark architecture, SparkSession and lazy evaluation_.
-- Materiale del corso, **BigData Lab 102 Spark opt**, _Partitioning and Shuffling_.
-- Notebook sorgente: `src/main/python/01_data_understanding.ipynb` e i relativi output di gennaio, insieme alle schermate delle celle successive condivise durante lo sviluppo.
