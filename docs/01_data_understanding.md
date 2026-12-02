@@ -4,7 +4,8 @@
 **Project:** NYC Mobility Analysis  
 **Companion notebook:** [`src/main/python/01_data_understanding.ipynb`](../src/main/python/01_data_understanding.ipynb)  
 **Phase:** Initial data exploration and quality assessment, before sampling and job implementation  
-**Data examined:** NYC TLC High Volume For-Hire Vehicle (HVFHV) trips, January 2024, and the TLC taxi-zone lookup table
+**Data examined:** NYC TLC High Volume For-Hire Vehicle (HVFHV) trips, January 2024, and the TLC taxi-zone lookup table  
+**Language:** English | [Italiano](ita/01_data_understanding_IT.md)
 
 ## 1. Purpose and scope
 
@@ -175,7 +176,7 @@ The next logical operation is to create separate filtered DataFrames rather than
 - `valid_trips`: **19,663,928** = 19,663,930 − 2;
 - `distance_valid_trips`: **19,660,644** = 19,663,930 − 3,286.
 
-## 5. Conclusions from the January 2024 profiling
+## 5. Conclusions
 
 1. The source is readable in the supplied local Spark/Dev Container setup, and the main mobility fields have suitable data types.
 2. January 2024 comprises **19,663,930 trips** and covers the full calendar month's **pickup** timestamps.

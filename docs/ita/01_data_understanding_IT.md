@@ -1,12 +1,13 @@
-# NYC Mobility Analysis — Comprensione dei dati (Data Understanding)
+# NYC Mobility Analysis — (Data Understanding)
 
 **Corso:** Big Data (81932), Università di Bologna — A.A. 2026/27  
 **Progetto:** NYC Mobility Analysis  
 **Notebook di riferimento:** [`src/main/python/01_data_understanding.ipynb`](../src/main/python/01_data_understanding.ipynb)  
 **Fase:** Esplorazione iniziale dei dati e valutazione della qualità, prima del campionamento e dell'implementazione del job  
-**Dati esaminati:** Corse High Volume For-Hire Vehicle (HVFHV) della NYC TLC, gennaio 2024, e tabella di riferimento delle zone dei taxi
+**Dati esaminati:** Corse High Volume For-Hire Vehicle (HVFHV) della NYC TLC, gennaio 2024, e tabella di riferimento delle zone dei taxi  
+**Lingua:** Italiano | [English](../01_data_understanding.md)
 
-## 1. Obiettivo e ambito dell'analisi
+## 1. Obiettivo e ambito
 
 Questo notebook costituisce la prima fase del progetto **NYC Mobility Analysis**. Il suo scopo è comprendere struttura, dimensioni, copertura temporale e qualità dei dati **prima** di implementare la pipeline distribuita in Spark. In particolare, verifichiamo la disponibilità delle colonne richieste per l'analisi approvata, la possibilità di associare gli identificativi geografici alle zone e la presenza di record anomali da gestire esplicitamente.
 
@@ -175,7 +176,7 @@ Il passo successivo consiste nel creare DataFrame filtrati separati, senza sovra
 - `valid_trips`: **19.663.928** = 19.663.930 − 2;
 - `distance_valid_trips`: **19.660.644** = 19.663.930 − 3.286.
 
-## 5. Conclusioni della profilazione di gennaio 2024
+## 5. Conclusioni
 
 1. I dati sono leggibili nell'ambiente locale Spark/Dev Container del corso e i campi principali della mobilità hanno tipi adatti alle elaborazioni.
 2. Gennaio 2024 contiene **19.663.930 corse**; gli orari di **partenza** coprono l'intero mese.
