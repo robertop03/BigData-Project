@@ -8,7 +8,7 @@ NYC Mobility Analysis is a distributed data-processing project that investigates
 
 The project combines **passenger flows between geographic zones** with **changes in trip duration over time**, aiming to identify imbalances between departures and arrivals, characterize the most relevant origin–destination routes, and compare mobility patterns across time periods and geographic areas.
 
-The dataset and proposed job have been approved by the course instructor. Implementation and experimental results are in progress.
+
 
 ## Dataset
 
