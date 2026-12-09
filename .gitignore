@@ -296,3 +296,6 @@ gradle-app.setting
 # Local Python environments
 .venv/
 __pycache__/
+
+# Generated Spark job outputs
+/outputs/
