@@ -5,13 +5,13 @@
 **Notebook di riferimento:** [`src/main/python/03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
 **Fase precedente:** [Validazione del dataset e preparazione del sample](02_sample_preparation_IT.md)  
 **Lingua:** Italiano | [English](03_baseline_job.md)  
-**Stato:** In corso — celle 1–8 documentate ed eseguite localmente; il baseline non è ancora completo.
+**Stato:** In corso — celle 1–10 documentate ed eseguite localmente; il baseline non è ancora completo.
 
 ## 1. Obiettivi e ambito
 
 Questo notebook sviluppa la versione non ottimizzata (baseline) del job Spark approvato per il progetto. Lo scopo è ottenere un'implementazione di riferimento corretta e semplice, rispetto alla quale confrontare la versione ottimizzata. Come richiesto dalle istruzioni del progetto, entrambe devono produrre esattamente gli stessi risultati analitici.
 
-Le prime otto celle implementano la preparazione degli RDD di input e l'analisi dei flussi di partenze e arrivi per zona geografica e periodo temporale. Verificano inoltre la conservazione globale dei flussi. L'analisi delle tratte origine–destinazione e le elaborazioni successive sono escluse da questa revisione.
+Le prime dieci celle implementano la preparazione degli RDD di input, l'analisi dei flussi di partenze e arrivi per zona geografica e periodo temporale e le statistiche delle tratte origine–destinazione. Verificano inoltre la conservazione globale dei flussi e la coerenza delle statistiche delle tratte. L'integrazione degli indicatori di mobilità e le elaborazioni successive sono escluse da questa revisione.
 
 A differenza dei notebook precedenti, nei quali si utilizzano principalmente i DataFrame per esplorare e preparare i dati strutturati in Parquet, qui l'elaborazione principale è svolta mediante trasformazioni RDD. Un DataFrame viene comunque utilizzato inizialmente per leggere il Parquet e selezionare le colonne necessarie. Questo approccio mantiene i vantaggi del formato colonnare e rende esplicite le elaborazioni distribuite, le aggregazioni per chiave e i join, in linea con i Lab 101 e 102.
 
@@ -227,7 +227,51 @@ La cella stampa `Mobility flow validation completed successfully.` Tutte e tre l
 
 ### 3.3 Parte 3 — Origin-Destination Analysis
 
-*Prevista — non ancora implementata.*
+#### 3.3.1 Origin-Destination Aggregation — Cella 9
+
+**Cosa:** la cella trasforma ogni corsa valida in una coppia la cui chiave combina i risultati della funzione `mobility_key()` per partenza e arrivo e il cui valore è `trip_time` in secondi:
+
+```text
+((origin_key, destination_key), trip_time)
+```
+
+Ciascuna chiave spazio-temporale ha la forma `(year, month, hour, location_id)`. L'RDD `route_pairs_rdd` viene aggregato tramite `groupByKey().mapValues(calculate_route_statistics)`. La funzione scorre le durate del gruppo calcolando conteggio, somma, minimo e massimo. L'RDD risultante `route_stats_rdd` ha questa struttura:
+
+```text
+((origin_key, destination_key), (count, total_duration, min_duration, max_duration))
+```
+
+**Perché:** mantenere entrambe le chiavi spazio-temporali permette di collegare ciascun estremo della tratta agli indicatori di mobilità della cella 7. Un gruppo rappresenta una tratta con le due fasce orarie, non un singolo giorno o una tratta geografica univoca. Si conservano conteggio e somma delle durate come interi, anziché direttamente la media, per facilitare confronti esatti e successive aggregazioni ponderate. La media si ricava con `total_duration / count`.
+
+**Risultati osservati:** 136.621 gruppi distinti di tratte a partire da 153.410 corse valide, pari a circa 1,123 corse per gruppo. Alcuni esempi tratti dall'output effettivo:
+
+| Chiave di origine | Chiave di destinazione | Corse | Totale (s) | Min (s) | Max (s) | Media (s) |
+|---|---|---:|---:|---:|---:|---:|
+| `(2023, 7, 0, 151)` | `(2023, 7, 0, 75)` | 1 | 799 | 799 | 799 | 799 |
+| `(2023, 7, 0, 208)` | `(2023, 7, 1, 183)` | 1 | 492 | 492 | 492 | 492 |
+| `(2023, 7, 0, 157)` | `(2023, 7, 0, 37)` | 2 | 1161 | 485 | 676 | 580,5 |
+| `(2023, 7, 0, 188)` | `(2023, 7, 0, 76)` | 3 | 3751 | 1066 | 1355 | 1250,33 |
+| `(2023, 7, 0, 223)` | `(2023, 7, 0, 223)` | 1 | 202 | 202 | 202 | 202 |
+
+Il secondo esempio attraversa un cambio di fascia oraria; l'ultimo è una corsa interna alla stessa taxi zone, non necessariamente a distanza nulla. Il gruppo dalla zona 188 alla zona 76 contiene tre corse campionate, con una durata media registrata di circa 20,84 minuti. L'anteprima non rappresenta una classifica.
+
+**Interpretazione derivata:** indicando con N = 153.410 le corse e G = 136.621 i gruppi non vuoti, le corse oltre la prima di ogni gruppo sono N − G = 16.789. Di conseguenza, al massimo 16.789 gruppi possono contenere più corse e almeno 2G − N = 119.832 gruppi (87,71%) contengono una sola corsa. Si tratta di un limite inferiore, non di un conteggio direttamente misurato. L'elevata cardinalità è coerente con la granularità della chiave e la ridotta frazione di campionamento. Limita l'affidabilità dei confronti tra singoli gruppi e potrebbe ridurre il beneficio dell'aggregazione parziale sul sample; le prestazioni sul dataset completo devono essere misurate, non dedotte da questi conteggi.
+
+#### 3.3.2 Route Statistics Validation — Cella 10
+
+**Cosa:** la cella somma i conteggi aggregati, confronta la somma delle durate originali e aggregate e conta i gruppi che violano le condizioni `count > 0`, `0 < min_duration <= max_duration` e `count * min_duration <= total_duration <= count * max_duration`. Tre assert richiedono l'uguaglianza dei totali delle corse e delle durate e l'assenza di gruppi non validi.
+
+**Risultati osservati:**
+
+| Controllo | Risultato | Esito |
+|---|---:|---|
+| Corse valide | 153.410 | Riferimento |
+| Corse aggregate | 153.410 | Superato |
+| Durata totale originale (s) | 174.940.270 | Riferimento |
+| Durata totale aggregata (s) | 174.940.270 | Superato |
+| Gruppi non validi | 0 | Superato |
+
+La cella stampa `Route statistics validation completed successfully.` Tutte e tre le assert sono state superate. La media globale derivata è 174.940.270 / 153.410 = circa 1.140,34 secondi (19,01 minuti). È la media ponderata per corsa del sample, non la media non ponderata delle medie delle tratte, né una stima confermata dell'intera mobilità di New York nel 2023–2024. I controlli verificano la conservazione globale e la coerenza interna dei limiti, ma non verificano indipendentemente ciascuna chiave né l'uguaglianza tra baseline e optimized.
 
 ### 3.4 Parte 4 — Mobility Indicators Integration
 
@@ -239,7 +283,7 @@ La cella stampa `Mobility flow validation completed successfully.` Tutte e tre l
 
 ## 4. Elaborazione distribuita e considerazioni sulle ottimizzazioni
 
-Le dipendenze logiche della pipeline di analisi dei flussi implementata sono:
+Le dipendenze logiche delle pipeline di analisi dei flussi e delle tratte implementate sono:
 
 ```text
 Parquet -> select -> RDD -> filter -> valid_trips_rdd
@@ -249,11 +293,13 @@ Parquet -> select -> RDD -> filter -> valid_trips_rdd
                                                                               fullOuterJoin
                                                                                          |
                                                                               mapValues(imbalance)
+
+valid_trips_rdd -> map(route key) -> groupByKey -> mapValues(route statistics)
 ```
 
-Ci aspettiamo due dipendenze di shuffle non legate all'ordinamento, una per ciascuna aggregazione `groupByKey()`, perché gli RDD di input sono appena stati trasformati in coppie chiave-valore. `map()` e `mapValues()` non richiedono di per sé una redistribuzione. Il full outer join può riutilizzare partitioner compatibili e non va contato automaticamente come ulteriore shuffle. Il Lab 102 (slide 57–63) spiega queste dipendenze e i relativi costi di rete, disco e serializzazione.
+Ci aspettiamo tre dipendenze di shuffle non legate all'ordinamento, una per ciascuna aggregazione `groupByKey()` (partenze, arrivi e tratte), perché gli RDD di input sono appena stati trasformati in coppie chiave-valore. `map()` e `mapValues()` non richiedono di per sé una redistribuzione. Il full outer join può riutilizzare partitioner compatibili e non va contato automaticamente come ulteriore shuffle. Il Lab 102 (slide 57–63) spiega queste dipendenze e i relativi costi di rete, disco e serializzazione.
 
-Questa è una spiegazione logica, non un DAG fisico misurato. Le schermate non dimostrano il numero di shuffle, i volumi di lettura/scrittura o i costi dei singoli stage. Dovremo verificarli mediante Spark UI / History Server e la lineage degli RDD (`toDebugString()`) quando il job completo sarà eseguito. Nelle celle 1–8 la baseline non usa esplicitamente caching o broadcast. Le azioni diagnostiche ripetute (`count()`, `take()`, `sum()`) possono innescare ulteriori elaborazioni, anche se Spark può riutilizzare gli output di shuffle disponibili. I tempi delle singole celle non costituiscono misure controllate delle prestazioni end-to-end.
+Questa è una spiegazione logica, non un DAG fisico misurato. Le schermate non dimostrano il numero di shuffle, i volumi di lettura/scrittura o i costi dei singoli stage. Dovremo verificarli mediante Spark UI / History Server e la lineage degli RDD (`toDebugString()`) quando il job completo sarà eseguito. Nelle celle 1–10 la baseline non usa esplicitamente caching o broadcast. Le azioni diagnostiche ripetute (`count()`, `take()`, `sum()`) possono innescare ulteriori elaborazioni, anche se Spark può riutilizzare gli output di shuffle disponibili. I tempi delle singole celle non costituiscono misure controllate delle prestazioni end-to-end.
 
 Le possibili ottimizzazioni successive includono aggregazioni parziali prima dello shuffle con `reduceByKey()` o `aggregateByKey()`, eliminazione di join o redistribuzioni non necessarie e persistenza selettiva degli intermedi riutilizzati. Sono proposte, non miglioramenti già misurati. Il confronto finale dovrà utilizzare input, regole di pulizia, definizioni degli indicatori e perimetro di output identici, con configurazioni di risorse comparabili.
 

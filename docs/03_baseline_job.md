@@ -5,13 +5,13 @@
 **Companion notebook:** [`src/main/python/03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
 **Previous phase:** [Dataset Validation and Sample Preparation](02_sample_preparation.md)  
 **Language:** English | [Italiano](03_baseline_job_IT.md)  
-**Status:** Work in progress — cells 1–8 documented and executed locally; the baseline is not yet complete.
+**Status:** Work in progress — cells 1–10 documented and executed locally; the baseline is not yet complete.
 
 ## 1. Purpose and scope
 
 This notebook develops the non-optimized (baseline) version of the Spark job approved for the project. Its purpose is to establish a correct, straightforward reference implementation against which the optimized version can be compared. Both versions must produce exactly the same analytical results, as required by the course project instructions.
 
-The first eight cells implement the preparation of the RDD inputs and the analysis of pickup and dropoff flows by geographic zone and time period. They also validate global flow conservation. The origin–destination route analysis and subsequent processing are outside the scope of this revision.
+The first ten cells implement RDD input preparation, pickup and dropoff flow analysis by geographic zone and time period, and origin–destination route statistics. They validate global flow conservation and route statistics. The integration of mobility indicators and subsequent processing are outside the scope of this revision.
 
 Unlike the previous notebooks, which primarily use DataFrames to inspect and prepare structured Parquet data, this notebook uses RDD transformations for the main computation. A DataFrame is still used at the input boundary to read Parquet and select the required columns. This approach retains the benefits of the columnar format while making the distributed computation, key-value aggregations and joins explicit, in line with Labs 101 and 102.
 
@@ -227,7 +227,51 @@ The cell prints `Mobility flow validation completed successfully.` All three ass
 
 ### 3.3 Part 3 — Origin-Destination Analysis
 
-*Planned — not yet implemented.*
+#### 3.3.1 Origin-Destination Aggregation — Cell 9
+
+**What:** the cell maps each valid trip into a pair whose key combines the existing `mobility_key()` for pickup and dropoff, and whose value is `trip_time` in seconds:
+
+```text
+((origin_key, destination_key), trip_time)
+```
+
+Each endpoint key has the form `(year, month, hour, location_id)`. The RDD `route_pairs_rdd` is aggregated using `groupByKey().mapValues(calculate_route_statistics)`. The function iterates over the durations for a group, computing the count, sum, minimum and maximum. The resulting `route_stats_rdd` has this structure:
+
+```text
+((origin_key, destination_key), (count, total_duration, min_duration, max_duration))
+```
+
+**Why:** retaining both temporal-geographic keys makes it possible to join each endpoint to the zone mobility indicators calculated in cell 7. A group represents a route and its two hour-of-day categories, not an individual calendar day or a unique geographic route. The integer count and duration sum are retained instead of an average to support exact comparisons and weighted aggregation in later stages. The mean is `total_duration / count`.
+
+**Observed results:** 136,621 distinct route groups from 153,410 valid trips, corresponding to approximately 1.123 trips per group. Selected examples from the actual output:
+
+| Origin key | Destination key | Count | Total (s) | Min (s) | Max (s) | Mean (s) |
+|---|---|---:|---:|---:|---:|---:|
+| `(2023, 7, 0, 151)` | `(2023, 7, 0, 75)` | 1 | 799 | 799 | 799 | 799 |
+| `(2023, 7, 0, 208)` | `(2023, 7, 1, 183)` | 1 | 492 | 492 | 492 | 492 |
+| `(2023, 7, 0, 157)` | `(2023, 7, 0, 37)` | 2 | 1161 | 485 | 676 | 580.5 |
+| `(2023, 7, 0, 188)` | `(2023, 7, 0, 76)` | 3 | 3751 | 1066 | 1355 | 1250.33 |
+| `(2023, 7, 0, 223)` | `(2023, 7, 0, 223)` | 1 | 202 | 202 | 202 | 202 |
+
+The second example crosses an hour boundary; the last is a trip within the same taxi zone, not necessarily a zero-distance trip. The group from zone 188 to zone 76 contains three sampled trips with a mean recorded duration of approximately 20.84 minutes. The preview is not a ranking.
+
+**Derived interpretation:** if N = 153,410 trips and G = 136,621 nonempty groups, there are N − G = 16,789 trips beyond the first trip of each group. Consequently, at most 16,789 groups can contain multiple trips, and at least 2G − N = 119,832 groups (87.71%) contain exactly one trip. This is a lower bound, not a measured singleton count. The high cardinality is consistent with the fine-grained key and the small sampling fraction. It limits the reliability of group-level comparisons and may reduce the benefit of partial aggregation in this sample; performance on the full dataset must be measured, not inferred from these counts.
+
+#### 3.3.2 Route Statistics Validation — Cell 10
+
+**What:** the cell sums the aggregated trip counts, compares the original and aggregated duration sums, and counts groups violating the following conditions: `count > 0`, `0 < min_duration <= max_duration`, and `count * min_duration <= total_duration <= count * max_duration`. Three assertions require matching trip and duration totals and zero invalid groups.
+
+**Observed results:**
+
+| Check | Result | Status |
+|---|---:|---|
+| Valid trips | 153,410 | Reference |
+| Aggregated route trips | 153,410 | Passed |
+| Original total duration (s) | 174,940,270 | Reference |
+| Aggregated total duration (s) | 174,940,270 | Passed |
+| Invalid route groups | 0 | Passed |
+
+The cell prints `Route statistics validation completed successfully.` All three assertions passed. The derived overall mean is 174,940,270 / 153,410 = approximately 1,140.34 seconds (19.01 minutes). This is a trip-weighted mean over the sample, not the unweighted mean of route means, nor a confirmed estimate for all NYC trips in 2023–2024. The checks establish global conservation and internal bounds, but do not independently verify every key or the equality of the eventual baseline and optimized outputs.
 
 ### 3.4 Part 4 — Mobility Indicators Integration
 
@@ -239,7 +283,7 @@ The cell prints `Mobility flow validation completed successfully.` All three ass
 
 ## 4. Distributed computation and optimization considerations
 
-The logical dependencies of the implemented flow pipeline are:
+The logical dependencies of the implemented flow and route pipelines are:
 
 ```text
 Parquet -> select -> RDD -> filter -> valid_trips_rdd
@@ -249,11 +293,13 @@ Parquet -> select -> RDD -> filter -> valid_trips_rdd
                                                                               fullOuterJoin
                                                                                          |
                                                                               mapValues(imbalance)
+
+valid_trips_rdd -> map(route key) -> groupByKey -> mapValues(route statistics)
 ```
 
-Both `groupByKey()` aggregations are expected to introduce independent non-sort shuffle dependencies because their inputs are newly keyed RDDs. `map()` and `mapValues()` do not themselves require redistribution. The outer join may reuse compatible partitioners; it must not automatically be counted as an additional shuffle. Lab 102 (slides 57–63) explains these dependencies and their network, disk and serialization costs.
+The three `groupByKey()` aggregations (pickup, dropoff and route) are expected to introduce independent non-sort shuffle dependencies because their inputs are newly keyed RDDs. `map()` and `mapValues()` do not themselves require redistribution. The outer join may reuse compatible partitioners; it must not automatically be counted as an additional shuffle. Lab 102 (slides 57–63) explains these dependencies and their network, disk and serialization costs.
 
-This is a logical explanation, not a measured physical DAG. The screenshots do not establish shuffle counts, read/write volumes or stage-level costs. These must be checked in Spark UI / History Server and the RDD lineage (`toDebugString()`) when the complete job is executed. The baseline uses no explicit caching or broadcast in cells 1–8. Repeated diagnostic actions (`count()`, `take()`, `sum()`) can trigger extra computations, although Spark may reuse available shuffle outputs. Their displayed cell times are not controlled end-to-end benchmark measurements.
+This is a logical explanation, not a measured physical DAG. The screenshots do not establish shuffle counts, read/write volumes or stage-level costs. These must be checked in Spark UI / History Server and the RDD lineage (`toDebugString()`) when the complete job is executed. The baseline uses no explicit caching or broadcast in cells 1–10. Repeated diagnostic actions (`count()`, `take()`, `sum()`) can trigger extra computations, although Spark may reuse available shuffle outputs. Their displayed cell times are not controlled end-to-end benchmark measurements.
 
 Candidate optimizations for the later implementation include map-side partial aggregation using `reduceByKey()` or `aggregateByKey()`, avoiding unnecessary joins or redistributions, and selective persistence when an intermediate result is reused. These are proposals, not measured improvements. The final performance comparison must use identical input, cleaning rules, indicator definitions and output boundaries under comparable resource configurations.
 
