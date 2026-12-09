@@ -5,7 +5,7 @@
 **Notebook di riferimento:** [`src/main/python/03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
 **Fasi precedenti:** [Data Understanding](01_data_understanding_IT.md) · [Sample Preparation](02_sample_preparation_IT.md)  
 **Lingua:** Italiano | [English](03_baseline_job.md)  
-**Stato:** In corso — celle 1–13 eseguite localmente; validazione finale, esportazione e analisi della lineage da completare.
+**Stato:** Baseline sul sample completato e validato localmente (celle 1–17). Confronto con optimized e benchmark su AWS da effettuare.
 
 ## 1. Obiettivi e ambito
 
@@ -30,7 +30,7 @@ La `SparkSession` gestisce la lettura Parquet; lo `SparkContext` (`sc`) viene ut
 
 #### 3.1.2 Dataset Loading and RDD Conversion — Cella 2
 
-Vengono selezionati `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time` e `trip_miles` prima della conversione `.rdd` in `trips_rdd`. La proiezione limita i campi letti e trasferiti all'elaborazione RDD. La distanza è conservata ma non utilizzata negli indicatori implementati finora.
+Vengono selezionati `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time` e `trip_miles` prima della conversione `.rdd` in `trips_rdd`. La proiezione limita i campi letti e trasferiti all'elaborazione RDD. La distanza è conservata ma non utilizzata negli indicatori del baseline.
 
 **Risultato:** 153.410 record, 6 colonne selezionate e 2 partizioni iniziali, a fronte di 12 file Parquet fisici.
 
@@ -142,7 +142,7 @@ Gruppi non validi: 0. Le tre assert verificano conservazione delle corse, delle 
  ((1, 875, 875, 875), (10, 9, -1), (13, 9, -4)))
 ```
 
-Una corsa da 875 s collega le zone 158 e 186 nella fascia 00:00–01:00 di luglio 2023. I rispettivi saldi sono -1 e -4: entrambe mostrano prevalenza di partenze. I flussi si riferiscono a tutte le corse del gruppo della zona, non soltanto alla tratta considerata. Il conteggio invariato è coerente con la conservazione dei gruppi; la validazione finale deve ancora essere eseguita.
+Una corsa da 875 s collega le zone 158 e 186 nella fascia 00:00–01:00 di luglio 2023. I rispettivi saldi sono -1 e -4: entrambe mostrano prevalenza di partenze. I flussi si riferiscono a tutte le corse del gruppo della zona, non soltanto alla tratta considerata. La conservazione della cardinalità e dei totali è verificata nella cella 14.
 
 #### 3.4.2 Geographic Enrichment — Cella 12
 
@@ -197,19 +197,60 @@ Nel sample la seconda tipologia ha durata media quasi doppia. Il confronto è de
 
 ### 3.5 Parte 5 — Results and Execution Analysis
 
-*Non ancora implementata.* Restano validazione finale (conservazione di 153.410 corse e 174.940.270 s dopo i join e l'aggregazione), esportazione degli output, ispezione della lineage/shuffle e chiusura Spark.
+#### 3.5.1 Final Validation — Cella 14
+
+`summarize_statistics()` utilizza `map()` e `fold()` per ottenere, con una action per RDD, numero di gruppi, corse, durata totale e gruppi non validi. Tutte le assert sono superate:
+
+| RDD | Gruppi | Corse | Durata totale (s) | Gruppi non validi |
+|---|---:|---:|---:|---:|
+| `route_stats_rdd` | 136.621 | 153.410 | 174.940.270 | 0 |
+| `route_mobility_rdd` | 136.621 | 153.410 | 174.940.270 | 0 |
+| `enriched_routes_rdd` | 136.621 | 153.410 | 174.940.270 | 0 |
+| `final_mobility_rdd` | 2.535 | 153.410 | 174.940.270 | 0 |
+
+I join preservano cardinalità e totali; l'aggregazione finale riduce i gruppi senza alterare i totali. Le categorie osservate sono Bronx, Brooklyn, Manhattan, Queens, Staten Island, EWR (Newark Airport) e N/A (geografia non identificata). Le ultime due restano incluse ma vanno distinte dai cinque borough nell'analisi. I controlli globali non sostituiscono il confronto esatto degli output.
+
+#### 3.5.2 Result Export — Cella 15
+
+`json.dumps()` e `saveAsTextFile()` esportano gli RDD come JSON Lines in directory distinte per esecuzione (`outputs/baseline/sample_<run_id>/`), senza raccogliere i dati sul driver (Lab 101, slide 40). I tre output sono `zone_mobility` (22.727 record), `enriched_routes` (136.621) e `final_mobility` (2.535), con cardinalità attese dagli RDD validati. L'ordine e il numero dei file `part-*` non sono criteri di uguaglianza. Gli output generati possono essere esclusi da Git tramite `/outputs/`.
+
+Il primo salvataggio ha raggiunto il termine del ciclo, ma `sc.clearJobGroup()` ha causato un `AttributeError`. La correzione usa `sc.setLocalProperty(..., None)` per `spark.jobGroup.id`, `spark.job.description` e `spark.job.interruptOnCancel`. La Spark UI conferma il completamento dei tre job di esportazione (37–39). La cella corretta è terminata con successo e i file esportati sono stati riletti correttamente, come confermato dall’autore del progetto.
+
+#### 3.5.3 RDD Lineage and Shuffle Inspection — Cella 16
+
+`toDebugString()` mostra le dipendenze di `final_mobility_rdd`. Il conteggio degli ID distinti di `ShuffledRDD` individua **8 dipendenze di shuffle non dovute a ordinamento**:
+
+| ID | Operazione | Cella |
+|---:|---|---:|
+| 20 | Aggregazione partenze | 5 |
+| 26 | Aggregazione arrivi | 6 |
+| 40 | Aggregazione origine-destinazione | 9 |
+| 53 | Join mobilità origine | 11 |
+| 60 | Join mobilità destinazione | 11 |
+| 75 | Join geografico origine | 12 |
+| 82 | Join geografico destinazione | 12 |
+| 88 | Aggregazione finale | 13 |
+
+Il `fullOuterJoin()` della cella 7 non aggiunge shuffle: la lineage mostra `PartitionerAwareUnionRDD[32]`, compatibile con il riutilizzo dei partitioner delle aggregazioni. Gli ID sono specifici dell'esecuzione; il `distinct()` diagnostico non è incluso nella lineage finale. Il requisito di almeno due shuffle non legati a sort è supportato dalla struttura del job; i volumi effettivi saranno verificati nelle metriche degli stage.
+
+Configurazione osservata: `local[2]`, parallelismo predefinito 2; 2 partizioni per input, mobility imbalance e route statistics, 10 per enriched routes e final mobility. Il parallelismo automatico dei join aumenta le partizioni, non i core disponibili.
+
+**Spark UI (9 dicembre 2026).** Il file `NYC Mobility - Baseline Job - Spark Jobs.pdf`, pagine 1–3, mostra 40 job completati (FIFO). A pagina 1:
+
+| Job di export | ID | Durata UI | Stage eseguiti | Stage saltati | Task riusciti |
+|---|---:|---:|---:|---:|---:|
+| `zone_mobility` | 37 | 0,3 s | 1 | 2 | 2/2 |
+| `enriched_routes` | 38 | 1 s | 1 | 7 | 10/10 |
+| `final_mobility` | 39 | 0,4 s | 1 | 8 | 10/10 |
+
+Gli stage saltati sono coerenti con il riutilizzo di output di shuffle prodotti dalle action precedenti, anche senza caching esplicito. Questi tempi sono dei soli job di export con dipendenze già elaborate, non tempi end-to-end. La pagina Jobs non riporta Shuffle Read/Write o spill; non è uno Spark History event log.
+
+#### 3.5.4 Stop Spark Session — Cella 17
+
+`spark.stop()` è stato eseguito correttamente dopo aver acquisito la Spark UI, chiudendo l’applicazione e rilasciandone le risorse (come confermato dall’autore del progetto).
 
 ## 4. Elaborazione distribuita e considerazioni sulle ottimizzazioni
 
-```text
-valid_trips_rdd
-  |-- pickup / dropoff aggregations -> fullOuterJoin -> mobility_imbalance_rdd
-  |-- route aggregation -> route_stats_rdd
-          |-- join origin and destination mobility indicators
-          |-- join origin and destination geographic lookup
-          |-- borough-level aggregation -> final_mobility_rdd
-```
+Le otto dipendenze osservate nella cella 16 derivano da quattro aggregazioni e quattro join, non da shuffle artificiali. Le tecniche del Lab 102 (slide 53–63, 77–81) da valutare nella versione optimized sono: aggregazione parziale tramite `reduceByKey()`/`aggregateByKey()`, riutilizzo dei partitioner, broadcast del lookup geografico (265 record), persistenza selettiva e configurazione del numero di partizioni. Il baseline non usa caching o broadcast esplicito nella pipeline analitica.
 
-Le quattro aggregazioni `groupByKey()` (partenze, arrivi, tratte e borough) introducono dipendenze di shuffle attese su nuove chiavi. I join possono comportare ulteriore redistribuzione in funzione dei partitioner; `mapValues()` conserva il partitioner, `map()` normalmente no. Il `distinct()` del lookup è diagnostico, non uno shuffle del job analitico principale (Lab 101, slide 24–37; Lab 102, slide 53–63).
-
-Possibili ottimizzazioni: aggregazione parziale tramite `reduceByKey()`/`aggregateByKey()`, riutilizzo del partizionamento e persistenza selettiva degli intermedi, broadcast del lookup geografico (265 record). Nelle celle 1–13 non è utilizzato caching o broadcast esplicito. Le azioni diagnostiche ripetute non sono benchmark controllati; il DAG, gli shuffle effettivi e i relativi costi devono ancora essere misurati. Il confronto finale richiede input, regole, output e risorse comparabili e uguaglianza esatta di chiavi e valori, non soltanto dei totali.
+Il baseline PySpark sul sample è il riferimento funzionale. Resta da confrontare esattamente ogni chiave e valore dei tre output con optimized e da misurare le due applicazioni Scala sul dataset completo in condizioni comparabili, usando Spark History e metriche di stage (durate, shuffle read/write, spill). L'analisi dei risultati di mobilità sul dataset completo è una fase successiva; i risultati del sample non dimostrano relazioni causali.
