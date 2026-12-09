@@ -73,8 +73,8 @@ The final analysis will also interpret the **mobility results**, not just the pr
 ## Project Status
 
 - [x] Dataset and job proposal approved.
-- [ ] Validate dataset size, schema, and data quality.
-- [ ] Prepare the local sample (≤ 10 MB).
+- [x] Validate dataset size, schema, and data quality.
+- [x] Prepare the local sample (≤ 10 MB).
 - [ ] Implement and validate baseline and optimized jobs.
 - [ ] Deploy both Scala versions to AWS and collect execution histories.
 - [ ] Compare performance and interpret analytical results.
