@@ -1,15 +1,14 @@
 # NYC Mobility Analysis — Implementazione baseline con RDD
 
 **Corso:** Big Data (81932), Università di Bologna — A.A. 2026/27  
-**Progetto:** NYC Mobility Analysis  
-**Notebook di riferimento:** [`src/main/python/03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
-**Fasi precedenti:** [Data Understanding](01_data_understanding_IT.md) · [Sample Preparation](02_sample_preparation_IT.md)  
-**Lingua:** Italiano | [English](03_baseline_job.md)  
-**Stato:** Baseline sul sample completato e validato localmente (celle 1–17). Confronto con optimized e benchmark su AWS da effettuare.
+**Notebook di riferimento:** [`03_baseline_job.ipynb`](../../src/main/python/03_baseline_job.ipynb)  
+**Fase precedente:** [Sample Preparation](02_sample_preparation_IT.md)  
+**Lingua:** Italiano | [English](../03_baseline_job.md)  
+**Stato:** Baseline completato e validato localmente sul sample (11 dicembre 2026).
 
 ## 1. Obiettivi e ambito
 
-Il baseline costituisce l'implementazione di riferimento del job Spark approvato. Analizza i flussi delle zone, le statistiche delle tratte e gli indicatori aggregati per borough. La futura versione ottimizzata dovrà produrre esattamente gli stessi risultati. La lettura Parquet avviene mediante DataFrame, mentre l'elaborazione analitica utilizza gli RDD.
+Il baseline è l'implementazione di riferimento del job approvato. Analizza i flussi di corse per zona, le statistiche origine–destinazione e gli indicatori di mobilità per borough. Le [istruzioni del progetto d'esame](../../readmes/project.md) richiedono almeno due shuffle non dovuti a sort e risultati esattamente equivalenti tra baseline e optimized. La lettura Parquet usa l'API DataFrame; la pipeline analitica usa gli RDD.
 
 ## 2. Input e ambiente di esecuzione
 
@@ -18,146 +17,76 @@ Il baseline costituisce l'implementazione di riferimento del job Spark approvato
 | Sample delle corse | `datasets/sample/trips/` |
 | Lookup geografico | `datasets/sample/taxi_zone_lookup.csv` |
 
-Ambiente: PySpark 4.2.0, Docker Dev Container, repository in `/workspace`, master `local[2]`. Il sample contiene 153.410 corse di gennaio e luglio 2023 e 2024 (6,77 MB complessivi). Per origine dei dati, verifica degli 11,6 GB, normalizzazione e campionamento si rimanda alle fasi precedenti. Tutti i risultati di questo documento riguardano il sample.
+Il sample contiene 153.410 corse di gennaio e luglio 2023 e 2024 (6,77 MB complessivi). Il Dev Container monta la repository in `/workspace`. Tutti i risultati riportati riguardano il sample, non il dataset completo. Si rimanda a [Data Understanding](01_data_understanding_IT.md) e [Sample Preparation](02_sample_preparation_IT.md) per fonte, regole di pulizia e campionamento.
 
-## 3. Descrizione delle celle e analisi dei risultati
+## 3. Implementazione e risultati
 
-### 3.1 Parte 1 — Setup and Data Preparation
+### 3.1 Parte 1 — Setup and Data Preparation (celle 1–4)
 
-#### 3.1.1 Spark Initialization — Cella 1
+- **Cella 1:** inizializza `SparkSession` e `SparkContext` con `local[2]` (due thread locali per i task, non due worker del cluster).
+- **Cella 2:** legge il Parquet e seleziona cinque attributi prima della conversione in `trips_rdd`: `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`. L'attributo inutilizzato `trip_miles` è stato rimosso. Il conteggio viene salvato in `total_trips` e riutilizzato nella cella 4. Risultato: 153.410 record e due partizioni di input.
+- **Cella 3:** legge il CSV con `sc.textFile()` e `mapPartitions()` usando `csv.reader`. `zones_rdd` contiene `(LocationID, (Borough, Zone, ServiceZone))`. I 265 ID vengono raccolti in una lista e in un set; un'assert verifica l'univocità prima dei join. Non serve un `distinct()` distribuito per questo controllo.
+- **Cella 4:** applica `filter(is_valid_trip)` con le regole del Data Understanding: timestamp e durata non nulli, durata positiva, arrivo non precedente alla partenza, entrambi gli ID nel lookup. Un'assert richiede un sottoinsieme valido non vuoto. Tutte le 153.410 corse del sample superano il filtro; zero rimosse. Distanza, duplicati, limite superiore della durata e corrispondenza esatta fra durata e timestamp non sono criteri di esclusione.
 
-La `SparkSession` gestisce la lettura Parquet; lo `SparkContext` (`sc`) viene utilizzato per il lookup RDD. `local[2]` permette due task concorrenti in locale, non due worker fisici. Sessione avviata correttamente nonostante i warning Java/Log4j. La configurazione dovrà essere comparabile nei test delle due versioni.
+### 3.2 Parte 2 — Zone Mobility Flow Analysis (celle 5–8)
 
-#### 3.1.2 Dataset Loading and RDD Conversion — Cella 2
+**Celle 5–6:** `mobility_key()` crea `(year, month, hour, location_id)`. Ogni corsa valida genera una coppia per la partenza, usando timestamp di partenza e origine, e una per l'arrivo, usando timestamp di arrivo e destinazione, in RDD separati. Entrambi i conteggi sono calcolati con `groupByKey().mapValues(sum)` (nel codice la somma dei valori è espressa mediante una lambda). Il giorno è intenzionalmente escluso: i conteggi riguardano una fascia oraria nell'intero mese, non una singola data o una media giornaliera.
 
-Vengono selezionati `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time` e `trip_miles` prima della conversione `.rdd` in `trips_rdd`. La proiezione limita i campi letti e trasferiti all'elaborazione RDD. La distanza è conservata ma non utilizzata negli indicatori del baseline.
-
-**Risultato:** 153.410 record, 6 colonne selezionate e 2 partizioni iniziali, a fronte di 12 file Parquet fisici.
-
-#### 3.1.3 Geographic Lookup Loading — Cella 3
-
-`sc.textFile()` e `mapPartitions()` con `csv.reader` leggono il CSV, escludendo intestazione e righe vuote. `zones_rdd` contiene 265 record nella forma:
-
-```text
-(LocationID, (Borough, Zone, ServiceZone))
-```
-
-La chiave intera permette i join geografici. Il controllo di univocità viene effettuato nella cella 12.
-
-#### 3.1.4 Data Cleaning and Validation — Cella 4
-
-`valid_trips_rdd` è ottenuto con `filter(is_valid_trip)`: timestamp non nulli e ordinati cronologicamente, durata registrata positiva e ID presenti nel lookup. Solo il piccolo insieme degli ID viene raccolto sul driver con `collect()`, senza broadcast esplicito.
-
-**Risultato:** 153.410 corse iniziali, 153.410 valide, 0 rimosse. Le regole seguono la [politica di pulizia](01_data_understanding_IT.md), aggiungendo il controllo di appartenenza al lookup. Non sono verificati duplicati, limite superiore della durata, coerenza esatta fra durata e timestamp o distanza. Le corse a distanza zero restano ammissibili per questi indicatori.
-
-### 3.2 Parte 2 — Zone Mobility Flow Analysis
-
-#### 3.2.1 Pickup Flow Aggregation — Cella 5
-
-`mobility_key()` costruisce la chiave `(year, month, hour, location_id)`. Ogni corsa genera una coppia `(pickup_key, 1)`, aggregata con `groupByKey().mapValues(lambda values: sum(values))` in `pickup_flows_rdd`.
-
-**Risultato:** 20.923 gruppi. `((2023, 7, 0, 230), 23)` indica 23 partenze campionate dalla zona 230 tra mezzanotte e l'una, nell'intero luglio 2023. La chiave non distingue il giorno: i conteggi sono totali mensili per fascia oraria, non medie giornaliere.
-
-#### 3.2.2 Dropoff Flow Aggregation — Cella 6
-
-La stessa aggregazione produce `dropoff_flows_rdd`, utilizzando timestamp e zona di arrivo. Una corsa può contribuire a fasce, mesi o anni differenti per partenza e arrivo.
-
-**Risultato:** 21.034 gruppi, 111 in più rispetto alle partenze. La differenza riguarda le chiavi distinte, non il numero totale di eventi.
-
-#### 3.2.3 Mobility Imbalance Analysis — Cella 7
-
-Il `fullOuterJoin()` conserva anche le chiavi presenti in un solo RDD. I valori mancanti diventano zero e si calcola `net_flow = dropoffs - pickups`:
+**Cella 7:** `fullOuterJoin()` combina i conteggi preservando le chiavi con sole partenze o soli arrivi. I valori mancanti diventano zero e `mapValues(calculate_imbalance)` produce `mobility_imbalance_rdd`:
 
 ```text
 ((year, month, hour, location_id), (pickups, dropoffs, net_flow))
+net_flow = dropoffs - pickups
 ```
 
-**Risultato:** 22.727 gruppi in `mobility_imbalance_rdd`. Dalle cardinalità si ricavano 19.230 chiavi comuni, 1.693 con sole partenze e 1.804 con soli arrivi; un inner join avrebbe escluso 3.497 gruppi (15,4%).
+Un valore positivo indica più arrivi che partenze; un valore negativo il contrario. Esempio: `((2023, 7, 0, 230), (23, 17, -6))` indica un saldo negativo di sei corse campionate.
 
-| Esempi dal sample: luglio 2023, ore 0 | Partenze | Arrivi | Net flow |
-|---|---:|---:|---:|
-| Zona 230 | 23 | 17 | -6 |
-| Zona 188 | 14 | 20 | +6 |
-| Zona 150 | 3 | 3 | 0 |
+**Cella 8:** `summarize_flow()` associa sette contatori a ciascun gruppo. Un unico `fold()` li somma componente per componente, sostituendo conteggi dei gruppi e somme globali separate. Le assert verificano la conservazione ed escludono gruppi con conteggi negativi, volume complessivo nullo o net flow incoerente.
 
-Un valore positivo indica prevalenza di arrivi, uno negativo di partenze, zero equilibrio dei conteggi. Non misura la disponibilità di veicoli.
-
-#### 3.2.4 Mobility Flow Validation — Cella 8
-
-| Controllo | Risultato |
+| Indicatore di validazione | Risultato |
 |---|---:|
-| Corse valide | 153.410 |
-| Partenze totali | 153.410 |
-| Arrivi totali | 153.410 |
-| Net flow globale | 0 |
+| Gruppi di partenze | 20.923 |
+| Gruppi di arrivi | 21.034 |
+| Gruppi di mobilità | 22.727 |
+| Totale partenze / arrivi | 153.410 ciascuno |
+| Net flow complessivo | 0 |
+| Gruppi di mobilità non validi | 0 |
 
-Tutte le assert sono superate: ogni corsa contribuisce con una partenza e un arrivo. Il saldo globale nullo non implica equilibrio nelle singole zone.
+L'unione comprende 1.693 chiavi con sole partenze e 1.804 con soli arrivi; un inner join perderebbe questi 3.497 gruppi. Tutte le assert sono superate.
 
-### 3.3 Parte 3 — Origin-Destination Analysis
+### 3.3 Parte 3 — Origin-Destination Analysis (celle 9–10)
 
-#### 3.3.1 Origin-Destination Aggregation — Cella 9
-
-Ogni corsa viene associata alla coppia delle chiavi spazio-temporali di origine e destinazione. `groupByKey()` e `mapValues(calculate_route_statistics)` producono `route_stats_rdd`:
+**Cella 9:** `route_pairs_rdd` associa a ogni coppia di chiavi degli estremi la durata registrata. `groupByKey().mapValues(calculate_route_statistics)` costruisce `route_stats_rdd`:
 
 ```text
 ((origin_key, destination_key),
  (count, total_duration, min_duration, max_duration))
 ```
 
-Le durate sono in secondi. Mantenere entrambe le chiavi permette i join successivi; conservare conteggio e somma interi evita medie delle medie e facilita il confronto esatto.
+Entrambi gli estremi conservano il proprio mese e la propria ora, gestendo anche corse a cavallo di fasce temporali. La media si ricava come `total_duration / count`, evitando medie di medie. Ad esempio, la tratta di luglio 2023 dalla zona 188 alla zona 76, ora 0, ha statistiche `(3, 3751, 1066, 1355)`, corrispondenti a una durata media di 20,84 minuti.
 
-**Risultato:** 136.621 gruppi, circa 1,123 corse per gruppo. Esempi reali di luglio 2023:
+**Cella 10:** si mantiene la validazione originale, più esplicita, per leggibilità. Action `sum()` separate confrontano conteggi e durate totali; `filter().count()` controlla per ogni gruppo `count > 0`, `0 < min_duration <= max_duration` e `count * min_duration <= total_duration <= count * max_duration`.
 
-| Origine (zona, ora) | Destinazione (zona, ora) | Corse | Totale (s) | Min (s) | Max (s) |
-|---|---|---:|---:|---:|---:|
-| 208, 0 | 183, 1 | 1 | 492 | 492 | 492 |
-| 188, 0 | 76, 0 | 3 | 3751 | 1066 | 1355 |
-| 223, 0 | 223, 0 | 1 | 202 | 202 | 202 |
+**Risultato:** 153.410 corse aggregate, 174.940.270 secondi di durata sia prima sia dopo l'aggregazione e zero gruppi non validi. Tutte le assert sono superate. Il numero di gruppi delle tratte (136.621) è riportato nella cella 14.
 
-Il primo esempio cambia fascia oraria; il secondo ha durata media di 20,84 minuti; il terzo è interno alla stessa zona. Non si tratta di una classifica. Almeno 119.832 gruppi (87,71%) contengono una sola corsa: limite inferiore dedotto da `2 × 136.621 − 153.410`, non conteggio misurato. L'elevata granularità e il sample ridotto limitano le inferenze sulle singole tratte e possono ridurre il vantaggio della preaggregazione locale.
+### 3.4 Parte 4 — Mobility Indicators Integration (celle 11–13)
 
-#### 3.3.2 Route Statistics Validation — Cella 10
-
-| Controllo | Originale | Aggregato |
-|---|---:|---:|
-| Corse | 153.410 | 153.410 |
-| Durata totale (s) | 174.940.270 | 174.940.270 |
-
-Gruppi non validi: 0. Le tre assert verificano conservazione delle corse, delle durate e coerenza di conteggi e limiti (`count > 0`, `0 < min <= max`, `count * min <= total <= count * max`). La durata media globale del sample è 1.140,34 s, pari a 19,01 minuti.
-
-### 3.4 Parte 4 — Mobility Indicators Integration
-
-#### 3.4.1 Route and Mobility Flow Join — Cella 11
-
-`route_stats_rdd` viene riorganizzato per chiave di origine, collegato a `mobility_imbalance_rdd` con `join()`, poi riorganizzato per destinazione e collegato nuovamente allo stesso RDD. L'inner join è appropriato perché entrambi gli endpoint provengono dalle medesime corse valide e devono avere indicatori corrispondenti. Si ricostruisce infine la chiave originale in `route_mobility_rdd`:
+**Cella 11:** le tratte vengono riorganizzate prima per chiave di mobilità dell'origine e poi della destinazione. Due inner join associano i corrispondenti indicatori di zona. La chiave originale viene ripristinata in `route_mobility_rdd`:
 
 ```text
-((origin_key, destination_key), (route_stats, origin_flow, destination_flow))
+((origin_key, destination_key), (stats, origin_flow, destination_flow))
 ```
 
-**Risultato:** 136.621 gruppi, come prima dei join. Esempio effettivo:
+I flussi riguardano tutte le corse osservate nella zona e fascia temporale dell'estremo, non solo quelle della specifica tratta. Il conteggio intermedio esplicito è mantenuto: 136.621 gruppi integrati.
 
-```text
-(((2023, 7, 0, 158), (2023, 7, 0, 186)),
- ((1, 875, 875, 875), (10, 9, -1), (13, 9, -4)))
-```
-
-Una corsa da 875 s collega le zone 158 e 186 nella fascia 00:00–01:00 di luglio 2023. I rispettivi saldi sono -1 e -4: entrambe mostrano prevalenza di partenze. I flussi si riferiscono a tutte le corse del gruppo della zona, non soltanto alla tratta considerata. La conservazione della cardinalità e dei totali è verificata nella cella 14.
-
-#### 3.4.2 Geographic Enrichment — Cella 12
-
-L'univocità degli ID del lookup viene verificata con `count()` e `keys().distinct().count()` (assert superata). Due join su `LocationID` aggiungono borough, nome della zona e service zone di entrambi gli endpoint. `enriched_routes_rdd` mantiene la chiave della tratta:
+**Cella 12:** due join sugli ID geografici associano le informazioni di origine e destinazione. L'univocità del lookup è già verificata nella cella 3. `enriched_routes_rdd` ha struttura:
 
 ```text
 ((origin_key, destination_key),
- ((route_stats, origin_flow, destination_flow), origin_geo, destination_geo))
+ ((stats, origin_flow, destination_flow), origin_geo, destination_geo))
 ```
 
-**Risultato:** 136.621 gruppi. Il primo record descrive una corsa da Two Bridges/Seward Park (zona 232, Manhattan) a Flatiron (zona 90, Manhattan), partita nella fascia delle 17 e arrivata in quella delle 18 di luglio 2023. Dura 1.432 s (23,87 min); i net flow sono +3 e +15. Le informazioni geografiche rendono interpretabili le statistiche senza modificarne la definizione. Categorie speciali come EWR o gli ID con geografia non ordinaria (ad es. 265) restano incluse e dovranno essere considerate separatamente.
-
-#### 3.4.3 Final Aggregation — Cella 13
-
-Le tratte arricchite vengono aggregate con `groupByKey().mapValues(calculate_borough_statistics)` in `final_mobility_rdd`. Si usa il periodo di partenza; il periodo di arrivo resta disponibile nel dettaglio delle tratte.
+**Cella 13:** `create_borough_pair()` raggruppa le tratte per periodo di partenza e borough di origine/destinazione. `groupByKey().mapValues(calculate_borough_statistics)` crea `final_mobility_rdd`:
 
 ```text
 ((year, month, hour, origin_borough, destination_borough),
@@ -165,7 +94,7 @@ Le tratte arricchite vengono aggregate con `groupByKey().mapValues(calculate_bor
   weighted_origin_net_flow, weighted_destination_net_flow))
 ```
 
-Per ogni tratta `i`, di numerosità `n_i`, si sommano conteggi e durate, si ricavano gli estremi e si accumulano `n_i * origin_net_flow_i` e `n_i * destination_net_flow_i`. Le medie si calcolano dopo l'aggregazione:
+Si sommano conteggi e durate, si conservano gli estremi globali e si pesa ogni net flow per il numero di corse della relativa tratta. Per ciascun gruppo:
 
 ```text
 mean_duration = total_duration / total_count
@@ -173,84 +102,52 @@ mean_origin_net_flow = weighted_origin_net_flow / total_count
 mean_destination_net_flow = weighted_destination_net_flow / total_count
 ```
 
-Le due medie ponderate descrivono il saldo delle zone associate alle corse, non il saldo complessivo dei borough. Sommare direttamente i saldi delle tratte conterebbe ripetutamente le zone. Il saldo di destinazione si riferisce alla fascia di arrivo propria di ogni tratta, anche se la chiave finale usa la partenza. I numeratori interi mantengono l'aggregazione esatta e combinabile.
+Gli indicatori ponderati descrivono il saldo delle zone associate alle corse, non il saldo complessivo del borough o la disponibilità di veicoli. Il saldo di destinazione si riferisce al periodo di arrivo, anche se la chiave finale usa la partenza. I numeratori interi mantengono l'aggregazione esatta.
 
-**Risultato:** 2.535 gruppi finali rispetto a 136.621 gruppi dettagliati (-98,14% di gruppi, non di corse). Esempio effettivo:
+Esempio dall'output: gennaio 2023, ora 23, Manhattan → Manhattan: 484 corse, 373.843 secondi, durata media 12,87 minuti, net flow medio ponderato di origine −5,44 e di destinazione −1,12. Sono osservazioni descrittive sul sample, non risultati causali.
 
-```text
-((2023, 1, 23, 'Manhattan', 'Manhattan'),
- (484, 373843, 140, 6073, -2632, -540))
-```
+### 3.5 Parte 5 — Results and Execution Analysis (celle 14–17)
 
-Nel sample di gennaio 2023, 484 corse interne a Manhattan iniziano tra le 23 e mezzanotte. La durata media è 12,87 min (min 2,33; max 101,22). I net flow medi ponderati sono -5,44 all'origine e -1,12 a destinazione.
+**Cella 14:** `summarize_statistics()` è definita qui, indipendentemente dalla cella 10. Un `map()` e un `fold()` sintetizzano ciascuno dei quattro RDD. Le assert controllano la conservazione dei totali, la validità dei limiti delle durate e la cardinalità delle tratte dopo i join.
 
-Un confronto tratto dall'output, a parità di periodo di partenza (luglio 2024, ore 22–23):
-
-| Indicatore | Manhattan → Manhattan | Brooklyn → Manhattan |
-|---|---:|---:|
-| Corse | 569 | 71 |
-| Durata media (min) | 14,58 | 27,97 |
-| Net flow medio ponderato origine | -5,01 | -0,70 |
-| Net flow medio ponderato destinazione | -1,41 | -1,80 |
-
-Nel sample la seconda tipologia ha durata media quasi doppia. Il confronto è descrittivo: non dimostra congestione, causalità o una relazione generale fra squilibrio e durata. I net flow grezzi dipendono anche dai volumi osservati; confronti fra periodi richiedono attenzione alla copertura temporale. Le anteprime `take(10)` non sono classifiche.
-
-### 3.5 Parte 5 — Results and Execution Analysis
-
-#### 3.5.1 Final Validation — Cella 14
-
-`summarize_statistics()` utilizza `map()` e `fold()` per ottenere, con una action per RDD, numero di gruppi, corse, durata totale e gruppi non validi. Tutte le assert sono superate:
-
-| RDD | Gruppi | Corse | Durata totale (s) | Gruppi non validi |
+| RDD | Gruppi | Corse | Durata (s) | Non validi |
 |---|---:|---:|---:|---:|
-| `route_stats_rdd` | 136.621 | 153.410 | 174.940.270 | 0 |
-| `route_mobility_rdd` | 136.621 | 153.410 | 174.940.270 | 0 |
-| `enriched_routes_rdd` | 136.621 | 153.410 | 174.940.270 | 0 |
-| `final_mobility_rdd` | 2.535 | 153.410 | 174.940.270 | 0 |
+| Route statistics | 136.621 | 153.410 | 174.940.270 | 0 |
+| Integrated routes | 136.621 | 153.410 | 174.940.270 | 0 |
+| Enriched routes | 136.621 | 153.410 | 174.940.270 | 0 |
+| Final mobility | 2.535 | 153.410 | 174.940.270 | 0 |
 
-I join preservano cardinalità e totali; l'aggregazione finale riduce i gruppi senza alterare i totali. Le categorie osservate sono Bronx, Brooklyn, Manhattan, Queens, Staten Island, EWR (Newark Airport) e N/A (geografia non identificata). Le ultime due restano incluse ma vanno distinte dai cinque borough nell'analisi. I controlli globali non sostituiscono il confronto esatto degli output.
+Tutte le assert sono superate. Le categorie osservate sono i cinque borough di NYC, EWR (Newark Airport, ID 1) e N/A (Outside of NYC, ID 265). L'ID 264 è denominato Unknown nel lookup e non compare tra le categorie finali osservate. Le categorie speciali rimangono incluse ma vanno distinte nell'analisi.
 
-#### 3.5.2 Result Export — Cella 15
+**Cella 15:** `json.dumps()` e `saveAsTextFile()` esportano JSON Lines senza raccogliere tutto l'RDD sul driver. Ciascun export è identificato da un job group, poi azzerato tramite `setLocalProperty()`. L'ultimo output salvato conferma il completamento degli export in `outputs/baseline/sample_20261211_154420_222283/`:
 
-`json.dumps()` e `saveAsTextFile()` esportano gli RDD come JSON Lines in directory distinte per esecuzione (`outputs/baseline/sample_<run_id>/`), senza raccogliere i dati sul driver (Lab 101, slide 40). I tre output sono `zone_mobility` (22.727 record), `enriched_routes` (136.621) e `final_mobility` (2.535), con cardinalità attese dagli RDD validati. L'ordine e il numero dei file `part-*` non sono criteri di uguaglianza. Gli output generati possono essere esclusi da Git tramite `/outputs/`.
+| Output | Record attesi dagli RDD validati |
+|---|---:|
+| `zone_mobility` | 22.727 |
+| `enriched_routes` | 136.621 |
+| `final_mobility` | 2.535 |
 
-Il primo salvataggio ha raggiunto il termine del ciclo, ma `sc.clearJobGroup()` ha causato un `AttributeError`. La correzione usa `sc.setLocalProperty(..., None)` per `spark.jobGroup.id`, `spark.job.description` e `spark.job.interruptOnCancel`. La Spark UI conferma il completamento dei tre job di esportazione (37–39). La cella corretta è terminata con successo e i file esportati sono stati riletti correttamente, come confermato dall’autore del progetto.
+**Cella 16:** stampa nel notebook la lineage completa con `toDebugString()` e il riepilogo di esecuzione. Sono state osservate otto dipendenze di shuffle distinte, non dovute a sort:
 
-#### 3.5.3 RDD Lineage and Shuffle Inspection — Cella 16
-
-`toDebugString()` mostra le dipendenze di `final_mobility_rdd`. Il conteggio degli ID distinti di `ShuffledRDD` individua **8 dipendenze di shuffle non dovute a ordinamento**:
-
-| ID | Operazione | Cella |
+| ID ShuffledRDD | Operazione | Cella |
 |---:|---|---:|
-| 20 | Aggregazione partenze | 5 |
-| 26 | Aggregazione arrivi | 6 |
-| 40 | Aggregazione origine-destinazione | 9 |
-| 53 | Join mobilità origine | 11 |
-| 60 | Join mobilità destinazione | 11 |
+| 28 | Aggregazione partenze | 5 |
+| 33 | Aggregazione arrivi | 6 |
+| 47 | Aggregazione OD | 9 |
+| 59 | Join mobilità origine | 11 |
+| 66 | Join mobilità destinazione | 11 |
 | 75 | Join geografico origine | 12 |
 | 82 | Join geografico destinazione | 12 |
-| 88 | Aggregazione finale | 13 |
+| 87 | Aggregazione finale | 13 |
 
-Il `fullOuterJoin()` della cella 7 non aggiunge shuffle: la lineage mostra `PartitionerAwareUnionRDD[32]`, compatibile con il riutilizzo dei partitioner delle aggregazioni. Gli ID sono specifici dell'esecuzione; il `distinct()` diagnostico non è incluso nella lineage finale. Il requisito di almeno due shuffle non legati a sort è supportato dalla struttura del job; i volumi effettivi saranno verificati nelle metriche degli stage.
+Il `fullOuterJoin()` non introduce un ulteriore shuffle in questa esecuzione (`PartitionerAwareUnionRDD[42]`), coerentemente con partitioner compatibili (Lab 102, slide 58–61). Input, mobility e route statistics hanno due partizioni; enriched e final RDD ne hanno dieci. L'Application ID è `local-1797002666125`; la UI usa la porta 4041 perché la 4040 non era disponibile. Gli ID sono specifici dell'esecuzione e la lineage finale non include action diagnostiche estranee.
 
-Configurazione osservata: `local[2]`, parallelismo predefinito 2; 2 partizioni per input, mobility imbalance e route statistics, 10 per enriched routes e final mobility. Il parallelismo automatico dei join aumenta le partizioni, non i core disponibili.
+**Cella 17:** `spark.stop()` è terminato con successo. Tutte le 17 celle di codice hanno contatore di esecuzione e output salvati, senza output di errore. I contatori presentano dei salti: questo non dimostra un nuovo Run All sequenziale.
 
-**Spark UI (9 dicembre 2026).** Il file `NYC Mobility - Baseline Job - Spark Jobs.pdf`, pagine 1–3, mostra 40 job completati (FIFO). A pagina 1:
+## 4. Considerazioni tecniche e prossimi passi
 
-| Job di export | ID | Durata UI | Stage eseguiti | Stage saltati | Task riusciti |
-|---|---:|---:|---:|---:|---:|
-| `zone_mobility` | 37 | 0,3 s | 1 | 2 | 2/2 |
-| `enriched_routes` | 38 | 1 s | 1 | 7 | 10/10 |
-| `final_mobility` | 39 | 0,4 s | 1 | 8 | 10/10 |
+La pipeline conserva quattro aggregazioni con `groupByKey()` e quattro join distribuiti che causano shuffle. Il baseline non usa persistenza o broadcast espliciti. Le ottimizzazioni candidate comprendono aggregazione parziale, unificazione dei flussi di partenza/arrivo, partitioner compatibili, broadcast del piccolo lookup e persistenza selettiva (Lab 101–102). Strategia definitiva ed effetti restano da verificare.
 
-Gli stage saltati sono coerenti con il riutilizzo di output di shuffle prodotti dalle action precedenti, anche senza caching esplicito. Questi tempi sono dei soli job di export con dipendenze già elaborate, non tempi end-to-end. La pagina Jobs non riporta Shuffle Read/Write o spill; non è uno Spark History event log.
+La revisione riduce le action diagnostiche senza cambiare l'elaborazione analitica. La validazione conferma totali e limiti, non l'uguaglianza esatta di ogni chiave e valore. Occorrerà confrontare tutti e tre gli export con optimized, indipendentemente dall'ordine. I percorsi di export attuali sono confermati dal notebook; i nuovi file non sono stati riletti indipendentemente in questa revisione.
 
-#### 3.5.4 Stop Spark Session — Cella 17
-
-`spark.stop()` è stato eseguito correttamente dopo aver acquisito la Spark UI, chiudendo l’applicazione e rilasciandone le risorse (come confermato dall’autore del progetto).
-
-## 4. Elaborazione distribuita e considerazioni sulle ottimizzazioni
-
-Le otto dipendenze osservate nella cella 16 derivano da quattro aggregazioni e quattro join, non da shuffle artificiali. Le tecniche del Lab 102 (slide 53–63, 77–81) da valutare nella versione optimized sono: aggregazione parziale tramite `reduceByKey()`/`aggregateByKey()`, riutilizzo dei partitioner, broadcast del lookup geografico (265 record), persistenza selettiva e configurazione del numero di partizioni. Il baseline non usa caching o broadcast esplicito nella pipeline analitica.
-
-Il baseline PySpark sul sample è il riferimento funzionale. Resta da confrontare esattamente ogni chiave e valore dei tre output con optimized e da misurare le due applicazioni Scala sul dataset completo in condizioni comparabili, usando Spark History e metriche di stage (durate, shuffle read/write, spill). L'analisi dei risultati di mobilità sul dataset completo è una fase successiva; i risultati del sample non dimostrano relazioni causali.
+Le otto dipendenze nella lineage non sono misure di prestazione. Il confronto finale richiede entrambe le versioni Scala su AWS con input, risorse e output comparabili, utilizzando le cronologie e le metriche di stage/task (incluse shuffle read/write e spill). La precedente schermata della Spark UI locale non è la cronologia della nuova esecuzione. Compatibilità del dataset completo e analisi della mobilità rimangono fasi successive.
