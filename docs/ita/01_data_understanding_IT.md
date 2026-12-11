@@ -1,187 +1,133 @@
-# NYC Mobility Analysis — (Data Understanding)
+# NYC Mobility Analysis — Data Understanding
 
 **Corso:** Big Data (81932), Università di Bologna — A.A. 2026/27  
-**Progetto:** NYC Mobility Analysis  
-**Notebook di riferimento:** [`src/main/python/01_data_understanding.ipynb`](../src/main/python/01_data_understanding.ipynb)  
-**Fase:** Esplorazione iniziale dei dati e valutazione della qualità, prima del campionamento e dell'implementazione del job  
-**Dati esaminati:** Corse High Volume For-Hire Vehicle (HVFHV) della NYC TLC, gennaio 2024, e tabella di riferimento delle zone dei taxi  
+**Notebook:** [01_data_understanding.ipynb](../../src/main/python/01_data_understanding.ipynb)  
 **Lingua:** Italiano | [English](../01_data_understanding.md)
 
 ## 1. Obiettivo e ambito
 
-Questo notebook costituisce la prima fase del progetto **NYC Mobility Analysis**. Il suo scopo è comprendere struttura, dimensioni, copertura temporale e qualità dei dati **prima** di implementare la pipeline distribuita in Spark. In particolare, verifichiamo la disponibilità delle colonne richieste per l'analisi approvata, la possibilità di associare gli identificativi geografici alle zone e la presenza di record anomali da gestire esplicitamente.
+Il notebook analizza struttura, dimensioni e qualità dei dati HVFHV della NYC TLC, individuando le informazioni necessarie per lo studio dei flussi di corse e delle durate delle tratte origine–destinazione. I controlli supportano la definizione delle regole di pulizia utilizzate dal baseline e dall'optimized.
 
-Il progetto studia due fenomeni complementari:
-
-1. **Squilibrio dei flussi di passeggeri:** differenza tra numero di partenze e arrivi per zona geografica e intervallo temporale.
-2. **Comportamento delle tratte origine–destinazione:** volume delle corse e variabilità dei tempi di percorrenza nelle diverse tratte e nei diversi periodi.
-
-Queste analisi saranno successivamente combinate tramite join e aggregazioni, quindi implementate in due versioni Scala/Spark, **non ottimizzata** e **ottimizzata**, che dovranno produrre esattamente gli stessi risultati.
-
-**Limite dell'analisi attuale:** i controlli documentati riguardano **soltanto gennaio 2024**. Non è corretto generalizzare automaticamente i risultati a tutti i file mensili del 2023–2024. Il file di gennaio serve alla profilazione iniziale; il sample definitivo per lo sviluppo dovrà essere di **massimo 10 MB**, mentre il dataset completo dovrà soddisfare il requisito di **almeno 5 GB**.
+L'esplorazione riguarda gennaio 2024: i risultati non sono automaticamente generalizzabili all'intero biennio 2023–2024. Il campionamento per lo sviluppo del job è descritto nella [fase successiva](02_sample_preparation_IT.md), nel rispetto del limite di 10 MB previsto dal [progetto d'esame](../../readmes/project.md).
 
 ## 2. Fonti dei dati e ambiente di esecuzione
 
 ### 2.1 File sorgente
 
-| Fonte                                  | Percorso locale nel Dev Container                        | Funzione                                                                |
-| -------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Corse HVFHV, gennaio 2024 (`.parquet`) | `/workspace/datasets/raw/fhvhv_tripdata_2024-01.parquet` | Record delle corse, con orari, origine, destinazione, durata e distanza |
-| Tabella delle zone (`.csv`)            | `/workspace/datasets/lookup/taxi_zone_lookup.csv`        | Associa gli identificativi numerici ai nomi delle zone e ai borough     |
+Fonte: [NYC TLC — Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
 
-Fonte ufficiale: [NYC Taxi and Limousine Commission — Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
+| File | Percorso relativo alla repository |
+|---|---|
+| Corse di gennaio 2024 | `datasets/raw/fhvhv_tripdata_2024-01.parquet` |
+| Lookup geografico | `datasets/lookup/taxi_zone_lookup.csv` |
 
-Le corse sono distribuite in formato **Apache Parquet**, un formato binario a colonne adatto alle analisi su grandi volumi di dati: Spark può leggere le sole colonne necessarie e ridurre alcune operazioni di I/O. La tabella delle zone è invece un piccolo file di riferimento **CSV**. La differenza di formato non impedisce di effettuare join tra i due dataset.
+Parquet è un formato binario colonnare che consente a Spark di leggere le colonne richieste, riducendo potenzialmente l'I/O. Il CSV associa gli identificativi delle taxi zone alle rispettive informazioni geografiche.
 
-### 2.2 Ambiente Spark — sezione 1 del notebook
+### 2.2 Spark Initialization — Cella 1
 
-Il notebook importa `SparkSession` e `pyspark.sql.functions`, quindi inizializza una sessione denominata `NYC Mobility - Data Understanding` con `master("local[2]")`.
+Il notebook utilizza le API DataFrame di PySpark tramite `SparkSession` e `pyspark.sql.functions`. La modalità `local[2]` consente l'esecuzione con due thread locali nel Dev Container, senza utilizzare il cluster AWS.
 
-**Che cosa fa:** rende disponibili le API DataFrame di Spark e imposta due thread locali per l'esplorazione.
+### 2.3 Dataset Loading — Cella 2
 
-**Perché:** la sessione Spark è necessaria per leggere file Parquet/CSV ed eseguire trasformazioni e azioni. La modalità locale è comoda per l'ispezione preliminare, ma **non rappresenta** la configurazione di deploy AWS né un benchmark attendibile del job finale.
+`download_if_missing()` controlla l'esistenza e la dimensione non nulla dei file, scaricando automaticamente quelli mancanti. Il download viene scritto in un file temporaneo `.part`, verificato rispetto al `Content-Length` se disponibile e rinominato al termine. I file locali non vuoti vengono riutilizzati senza riscaricarli; il controllo non certifica l'integrità dei file preesistenti.
 
-I messaggi iniziali relativi ai moduli Java _incubator_ e al livello predefinito di Log4j sono **warning non bloccanti**: le successive letture ed elaborazioni sono state eseguite correttamente.
-
-### 2.3 Caricamento dei dataset — sezione 2 del notebook
-
-Il file delle corse viene letto con `spark.read.parquet(...)`. La tabella geografica viene caricata con il lettore CSV di Spark, impostando `header=True` e `inferSchema=True`.
-
-**Perché:** Parquet contiene lo schema dei dati, mentre nel CSV è necessario interpretare la prima riga come intestazione e inferire i tipi delle colonne. I percorsi assoluti `/workspace/...` evitano ambiguità legate alla directory di lavoro del notebook nel container Docker.
-
-I DataFrame risultanti si chiamano `trips` e `zones`. Essi costituiscono gli input logici riutilizzati nelle analisi successive; molte operazioni Spark sono valutate in modo _lazy_ e vengono eseguite solo quando è richiesta un'azione.
+Spark carica le corse in `trips` tramite il lettore Parquet e il lookup in `zones` tramite il lettore CSV con intestazione e inferenza dello schema. I percorsi sono risolti rispetto a `/workspace/datasets`.
 
 ## 3. Operazioni del notebook e risultati
 
-### 3.1 Ispezione dello schema e dei primi record — sezione 3
+I risultati riportati riguardano gennaio 2024. I controlli aggiornati di qualità, validazione geografica e pulizia sono stati eseguiti con successo.
 
-**Operazioni eseguite:**
+### 3.1 Schema Inspection and Data Preview — Cella 3
 
-- `trips.printSchema()` mostra nomi e tipi di tutte le colonne delle corse.
-- `trips.count()` conta i record.
-- `trips.select(...).show(10, truncate=False)` visualizza le sei colonne principali per il job.
-- `zones.printSchema()` e `zones.show(10, truncate=False)` mostrano struttura e primi record della tabella geografica.
+`printSchema()` e `show()` permettono di ispezionare tipi e record dei due DataFrame.
 
-**Perché:** conoscere i nomi e i tipi delle colonne previene errori nei join e nei raggruppamenti. Visualizzare pochi record reali permette di verificare l'interpretazione dei timestamp, degli ID di zona, delle durate e delle distanze senza trasferire tutto il dataset al driver.
+| Campo | Tipo Spark | Significato |
+|---|---|---|
+| `pickup_datetime` | `timestamp_ntz` | Timestamp di partenza |
+| `dropoff_datetime` | `timestamp_ntz` | Timestamp di arrivo |
+| `PULocationID` | `integer` | Zona di origine |
+| `DOLocationID` | `integer` | Zona di destinazione |
+| `trip_time` | `long` | Durata registrata (s) |
+| `trip_miles` | `double` | Distanza registrata (miglia) |
 
-**Schema osservato delle corse:** 24 colonne. I campi principali sono:
+I timestamp non incorporano un fuso orario. La distanza viene esaminata per valutare la qualità dei dati, ma non è necessaria agli indicatori del job principale.
 
-| Campo              | Tipo Spark      | Utilizzo nell'analisi                            |
-| ------------------ | --------------- | ------------------------------------------------ |
-| `pickup_datetime`  | `timestamp_ntz` | Timestamp di partenza e raggruppamenti temporali |
-| `dropoff_datetime` | `timestamp_ntz` | Timestamp di arrivo e verifica cronologica       |
-| `PULocationID`     | `integer`       | Chiave della zona di origine                     |
-| `DOLocationID`     | `integer`       | Chiave della zona di destinazione                |
-| `trip_time`        | `long`          | Durata della corsa, in secondi                   |
-| `trip_miles`       | `double`        | Distanza della corsa, in miglia                  |
+Il lookup contiene `LocationID` (intero), `Borough`, `Zone` e `service_zone` (stringhe). `LocationID` costituisce la chiave per associare origine e destinazione alle rispettive zone.
 
-Le altre colonne descrivono aspetti operativi ed economici delle corse, non tutti necessari al job principale. In particolare, `timestamp_ntz` indica un timestamp **senza fuso orario incorporato**: un'interpretazione temporale coerente sarà importante per i raggruppamenti per ora e per mese.
+### 3.2 Dataset Size and Temporal Coverage — Cella 4
 
-**Schema osservato della tabella delle zone:** `LocationID: integer`, `Borough: string`, `Zone: string`, `service_zone: string`.
+| Indicatore | Risultato osservato |
+|---|---:|
+| Corse | 19.663.930 |
+| Colonne | 24 |
+| Prima partenza | 2024-01-01 00:00:00 |
+| Ultima partenza | 2024-01-31 23:59:59 |
+| Record del lookup | 265 |
 
-Il join previsto associa `trips.PULocationID` o `trips.DOLocationID` a `zones.LocationID`. Poiché ogni corsa possiede una zona di origine e una di destinazione, per arricchire entrambe le informazioni potrà essere necessario eseguire due join con alias distinti della tabella delle zone.
+I conteggi `total_trips` e `total_zones` vengono conservati per le verifiche successive, evitando di ripetere le stesse action. Il range temporale riguarda le partenze, non necessariamente gli arrivi.
 
-### 3.2 Dimensioni e copertura temporale — sezione 4
+### 3.3 Data Quality Analysis — Cella 5
 
-**Operazioni eseguite:** conteggio dei record, `len(trips.columns)`, minimo e massimo di `pickup_datetime` e numero di righe della tabella geografica.
+Una sola aggregazione con `count_condition()` raccoglie i conteggi condizionali e le statistiche delle durate. L'output è visualizzato verticalmente per migliorarne la leggibilità.
 
-| Misura                         |     Risultato osservato |
-| ------------------------------ | ----------------------: |
-| Corse HVFHV                    |          **19.663.930** |
-| Colonne delle corse            |                  **24** |
-| Prima partenza                 | **2024-01-01 00:00:00** |
-| Ultima partenza                | **2024-01-31 23:59:59** |
-| Righe nella tabella delle zone |                 **265** |
+| Controllo | Risultato |
+|---|---:|
+| Null nelle sei colonne esaminate | 0 per colonna |
+| Durate non positive | 2 |
+| Distanze non positive | 3.286 |
+| Arrivo precedente alla partenza | 0 |
+| Durata mediana positiva (s) | 912 |
+| Durata massima (s) | 52.060 |
+| Discrepanze temporali > 60 s | 0 |
 
-**Perché:** il numero di record quantifica la scala dei dati; l'intervallo temporale verifica la copertura delle partenze di gennaio; la dimensione della tabella di riferimento fornisce una prima indicazione sulla cardinalità geografica.
+La mediana approssimata (`percentile_approx`, quantile 0,5) è pari a 15 min e 12 s. Il massimo è di 14 h, 27 min e 40 s: un possibile outlier da considerare nell’interpretazione di medie e range, senza introdurre un limite superiore arbitrario. Il confronto di `trip_time` con la differenza dei timestamp tramite `timestampdiff` non rileva discrepanze superiori a 60 secondi. Ciò non implica una coincidenza esatta per ogni record; la soglia è soltanto diagnostica.
 
-**Interpretazione:** un solo mese contiene circa 19,7 milioni di corse, una quantità adeguata per osservare i costi di join e aggregazioni. Tuttavia, **numero di record e dimensione in byte non sono equivalenti**: il requisito di almeno 5 GB per il periodo 2023–2024 dovrà essere verificato sui file effettivi. Inoltre, **265 righe** nella tabella geografica non dimostrano che `LocationID` sia univoco: questa proprietà andrà controllata prima di assumere un join uno-a-uno.
+I conteggi delle anomalie possono sovrapporsi. L'assenza di valori nulli riguarda soltanto le sei colonne ispezionate.
 
-### 3.3 Valori nulli e misure potenzialmente non valide — sezione 5
+### 3.4 Anomalous Trips Inspection — Cella 6
 
-**Operazioni eseguite:** per ognuna delle sei colonne selezionate viene sommato l'indicatore Booleano `isNull()`. Un'ulteriore aggregazione conta le corse che soddisfano le condizioni:
+La visualizzazione dei record anomali mostra due corse con durata e distanza nulle, timestamp coincidenti e stessa zona di origine e destinazione. Gli esempi di corse a distanza nulla presentano generalmente durate positive. L'anteprima non rappresenta tutte le anomalie, perciò viene approfondita nella cella 8.
 
-- `trip_time <= 0`;
-- `trip_miles <= 0`;
-- `dropoff_datetime < pickup_datetime`.
+### 3.5 Geographic Identifier Validation — Cella 7
 
-**Perché:** chiavi nulle comprometterebbero i join; timestamp mancanti impedirebbero i raggruppamenti temporali; durate e distanze non positive o date incoerenti potrebbero alterare gli indicatori calcolati. Il controllo consente di definire regole di pulizia **basate su osservazioni**, anziché arbitrarie.
+Gli ID del lookup vengono deduplicati e raccolti sul driver in `valid_zone_ids`. Le assert controllano l'assenza di ID nulli e l'uguaglianza tra numero di chiavi distinte e `total_zones`. Entrambe le assert sono superate: tutti i 265 ID del lookup sono non nulli e univoci.
 
-| Controllo di qualità                       |        Risultato osservato |
-| ------------------------------------------ | -------------------------: |
-| Valori nulli nelle sei colonne selezionate | **0 per ciascuna colonna** |
-| `trip_time` non positivo                   |               **2 record** |
-| `trip_miles` non positivo                  |           **3.286 record** |
-| Arrivo precedente alla partenza            |               **0 record** |
+Gli ID di origine e destinazione osservati vengono confrontati con quelli del lookup tramite un `left_anti` join. La nuova esecuzione conferma che nessun ID osservato è assente dal lookup. La copertura non implica che tutti gli ID rappresentino zone ordinarie di NYC: il lookup comprende anche categorie speciali.
 
-Le distanze non positive rappresentano circa lo **0,0167%** delle corse di gennaio. L'assenza di null riguarda **soltanto le sei colonne selezionate**, non tutte le 24. Le anomalie non sono necessariamente gruppi distinti: i due record a durata nulla presentano anche distanza nulla.
+### 3.6 Non-Positive Distance Analysis — Cella 8
 
-### 3.4 Ispezione delle corse anomale — sezione 6
+Il DataFrame `non_positive_distance` contiene le corse con `trip_miles <= 0`. I conteggi condizionali riutilizzano `count_condition()`.
 
-**Operazioni eseguite:** filtraggio delle corse con `trip_time <= 0` e, separatamente, con `trip_miles <= 0`, seguito dalla visualizzazione delle colonne principali.
+| Controllo | Risultato osservato |
+|---|---:|
+| Distanze non positive | 3.286 |
+| Origine e destinazione nella stessa zona | 3.219 |
+| Origine e destinazione in zone differenti | 67 |
+| Durata positiva | 3.284 |
+| Distanze negative | 0 |
 
-**Risultati osservati:**
+Quasi tutte le corse a distanza nulla hanno durata positiva. I 67 record con zone diverse evidenziano una possibile anomalia di registrazione, senza permetterne di stabilire la causa. Non è opportuno escludere automaticamente questi record dall'analisi dei flussi e delle durate.
 
-- I **2 record** con durata non positiva hanno `trip_time = 0`, `trip_miles = 0`, timestamp di partenza e arrivo identici e stessa zona di origine e destinazione.
-- I primi **20 record** mostrati tra quelli con distanza non positiva hanno `trip_miles = 0` e, nella maggior parte dei casi, durata **positiva**. Negli esempi visualizzati, la zona di origine coincide con quella di arrivo.
+## 4. Data Cleaning and Validation — Cella 9
 
-**Perché:** i semplici conteggi mostrano la frequenza delle anomalie, ma osservare record concreti aiuta a capire se situazioni diverse richiedano trattamenti diversi. Una distanza registrata pari a zero non implica automaticamente una corsa duplicata o impossibile: la distanza potrebbe essere inaccurata, e una zona geografica rappresenta un'area, non un punto singolo.
+Il DataFrame `valid_trips` applica le stesse condizioni del baseline:
 
-**Interpretazione:** i due record a durata zero non sono utilizzabili per statistiche sensate sui tempi. Una corsa con durata positiva e distanza zero può però rimanere utile per i **conteggi di partenze/arrivi** ed eventualmente per le **statistiche delle durate**, in funzione delle regole adottate. I primi 20 esempi **non rappresentano da soli** tutti i 3.286 record anomali: per questo è stata eseguita l'analisi dettagliata della sezione 3.6.
+- Timestamp di partenza e arrivo non nulli.
+- `trip_time` non nullo e strettamente positivo.
+- `dropoff_datetime >= pickup_datetime`.
+- Entrambi gli ID geografici presenti in `valid_zone_ids`.
 
-### 3.5 Copertura degli identificativi geografici — sezione 7
+La distanza positiva non è richiesta dal job principale. Un'unica aggregazione calcola il numero di corse valide e quante tra queste hanno distanza positiva. Non viene creato un secondo DataFrame per le distanze. I dati originali restano invariati.
 
-**Operazioni eseguite:** estrazione degli ID distinti di origine e destinazione con `select`, `union` e `distinct`, seguita dal confronto con gli ID del lookup tramite **left anti join**.
+| Indicatore | Risultato osservato |
+|---|---:|
+| Corse originali | 19.663.930 |
+| Corse valide | 19.663.928 |
+| Corse rimosse | 2 |
+| Corse valide con distanza positiva | 19.660.644 |
 
-**Perché:** il _left anti join_ restituisce gli identificativi presenti nelle corse ma **assenti** nella tabella delle zone. In presenza di ID sconosciuti dovremmo definire una regola esplicita, altrimenti un successivo _inner join_ rischierebbe di eliminare silenziosamente alcuni record.
+L'assert `0 <= distance_valid_count <= valid_count <= total_trips` è superata. Sono state rimosse soltanto le due corse con durata nulla (circa lo 0,000010% dell'input). Le restanti 3.284 corse a distanza nulla vengono mantenute per il job principale.
 
-**Risultato osservato:** **nessun identificativo geografico sconosciuto** per gennaio 2024.
+## 5. Conclusioni e chiusura — Cella 10
 
-**Interpretazione:** tutti gli ID distinti di origine e destinazione utilizzati a gennaio trovano corrispondenza nel lookup. Questo controllo **non dimostra** l'univocità della chiave nella tabella di riferimento, la validità geografica di eventuali codici particolari né lo stesso risultato per gli altri mesi.
-
-### 3.6 Diagnostica dettagliata delle corse a distanza zero — sezione 8
-
-**Operazioni eseguite:** filtro `trip_miles <= 0`, quindi conteggi condizionali in base alla coincidenza degli ID di origine/destinazione, alla positività della durata e all'eventuale presenza di distanze negative.
-
-| Diagnostica sui record con distanza non positiva |    Numero | Percentuale su 3.286 |
-| ------------------------------------------------ | --------: | -------------------: |
-| Totale record con distanza non positiva          | **3.286** |             **100%** |
-| Stessa zona di partenza e arrivo                 | **3.219** |           **97,96%** |
-| Zone di partenza e arrivo differenti             |    **67** |            **2,04%** |
-| Durata positiva                                  | **3.284** |           **99,94%** |
-| Distanza negativa                                |     **0** |               **0%** |
-
-**Perché:** questo approfondimento distingue i casi potenzialmente compatibili con spostamenti all'interno della stessa zona da quelli in cui la distanza numerica è zero nonostante zone di origine e destinazione differenti. Conferma anche che a gennaio la categoria `<= 0` comprende **distanze nulle**, non negative.
-
-**Interpretazione:** quasi tutti i record con distanza zero hanno origine e destinazione nella stessa zona; **67** hanno invece zone differenti e richiedono attenzione. Non è possibile dedurre con certezza la causa dell'anomalia: potrebbe trattarsi di distanza non registrata o codificata a zero, oppure di altri problemi di acquisizione. I risultati sostengono una strategia prudente: conservare i record altrimenti utilizzabili per i conteggi dei flussi ed escludere i valori zero dalle misure basate sulla distanza.
-
-## 4. Politica di pulizia proposta — sezione 9 del notebook
-
-Il passo successivo consiste nel creare DataFrame filtrati separati, senza sovrascrivere la fonte originale. In questo modo le osservazioni restano riproducibili e ogni indicatore ha regole di ammissibilità esplicite.
-
-| Vista analitica        | Condizioni proposte                                                                              | Utilizzo previsto                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| `valid_trips`          | `trip_time > 0`, `dropoff_datetime >= pickup_datetime`, chiavi di origine/destinazione non nulle | Conteggi di partenze/arrivi; statistiche delle durate |
-| `distance_valid_trips` | Tutte le condizioni di `valid_trips` **e** `trip_miles > 0`                                      | Statistiche sulle distanze e indicatori derivati      |
-
-**Motivazioni delle regole:**
-
-- Una durata strettamente positiva rende interpretabili le statistiche sui tempi ed esclude i due record di gennaio con durata nulla.
-- La coerenza cronologica protegge da timestamp invertiti; a gennaio non ne sono stati rilevati.
-- Gli identificativi non nulli sono necessari per collegare le corse alle zone. A gennaio non sono stati osservati null in questi campi e tutti gli ID distinti hanno una corrispondenza nella tabella delle zone.
-- La condizione di distanza positiva viene applicata **solo agli indicatori che dipendono dalla distanza**, così da non eliminare inutilmente record utili per conteggi o durate.
-
-**Conteggi attesi:**
-
-- `valid_trips`: **19.663.928** = 19.663.930 − 2;
-- `distance_valid_trips`: **19.660.644** = 19.663.930 − 3.286.
-
-## 5. Conclusioni
-
-1. I dati sono leggibili nell'ambiente locale Spark/Dev Container del corso e i campi principali della mobilità hanno tipi adatti alle elaborazioni.
-2. Gennaio 2024 contiene **19.663.930 corse**; gli orari di **partenza** coprono l'intero mese.
-3. Nessuna delle sei colonne principali esaminate presenta valori nulli a gennaio.
-4. Sono presenti **2 corse a durata zero** e **3.286 corse a distanza zero**; non sono state rilevate distanze negative né date di arrivo precedenti alla partenza, secondo i controlli eseguiti.
-5. Tra le corse a distanza zero, **3.219** presentano gli stessi ID di origine e destinazione, mentre **67** presentano ID differenti.
-6. Tutti gli ID geografici di origine/destinazione osservati nel mese sono presenti nella tabella di riferimento.
-7. Una **pulizia specifica per indicatore** è preferibile alla cancellazione indiscriminata di tutti i record con anomalie di distanza, perché flussi e misure della distanza hanno requisiti diversi.
+La profilazione preliminare conferma la disponibilità dei campi necessari, la copertura degli ID osservati e la presenza di poche anomalie di durata e distanza. La politica di pulizia conserva le corse utilizzabili per gli indicatori di mobilità senza imporre un requisito di distanza positiva. Tutti i controlli di qualità e pulizia riportati sono stati completati con successo. Le durate estreme restano un limite da considerare nell’analisi finale. `spark.stop()` conclude l'applicazione locale.

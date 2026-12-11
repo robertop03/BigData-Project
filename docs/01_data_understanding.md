@@ -1,187 +1,133 @@
 # NYC Mobility Analysis — Data Understanding
 
 **Course:** Big Data (81932), University of Bologna — A.Y. 2026/27  
-**Project:** NYC Mobility Analysis  
-**Companion notebook:** [`src/main/python/01_data_understanding.ipynb`](../src/main/python/01_data_understanding.ipynb)  
-**Phase:** Initial data exploration and quality assessment, before sampling and job implementation  
-**Data examined:** NYC TLC High Volume For-Hire Vehicle (HVFHV) trips, January 2024, and the TLC taxi-zone lookup table  
+**Notebook:** [01_data_understanding.ipynb](../src/main/python/01_data_understanding.ipynb)  
 **Language:** English | [Italiano](ita/01_data_understanding_IT.md)
 
 ## 1. Purpose and scope
 
-This notebook is the first step of the **NYC Mobility Analysis** project. Its role is to understand the structure, size, coverage, and quality of the source data **before** implementing the distributed Spark pipeline. Specifically, it establishes whether the fields needed for the approved analysis are available, whether geographic identifiers can be resolved, and which exceptional records require explicit handling.
+This notebook examines the structure, size and quality of NYC TLC HVFHV data, identifying the information needed to study trip flows and origin–destination travel durations. These checks support the cleaning rules used by the baseline and optimized jobs.
 
-The project studies two complementary phenomena:
+The exploration covers January 2024; its findings cannot automatically be generalized to the entire 2023–2024 period. Sampling for job development is described in the [next phase](02_sample_preparation.md), in accordance with the 10 MB limit in the [exam project instructions](../readmes/project.md).
 
-1. **Passenger-flow imbalance:** differences between the number of pickups and drop-offs across geographic zones and time intervals.
-2. **Origin–destination route behavior:** trip volumes and travel-time variability across routes and periods.
-
-These analyses will later be combined through joins and further aggregations, then implemented in **baseline** and **optimized** Scala/Spark versions that must return exactly the same results.
-
-**Scope limitation:** the completed checks documented below describe **January 2024 only**. Their results must not be generalized automatically to all 2023–2024 monthly files. The January file is used here for initial profiling; the final debugging sample must be **at most 10 MB**, and the full dataset must meet the **at least 5 GB** course requirement.
-
-## 2. Data sources and environment
+## 2. Data sources and execution environment
 
 ### 2.1 Source files
 
-| Source                                 | Local path in Dev Container                              | Role                                                                                         |
-| -------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| HVFHV trips, January 2024 (`.parquet`) | `/workspace/datasets/raw/fhvhv_tripdata_2024-01.parquet` | Individual trip records, including time, origin, destination, and measured duration/distance |
-| Taxi-zone lookup (`.csv`)              | `/workspace/datasets/lookup/taxi_zone_lookup.csv`        | Maps numeric location identifiers to geographic names and boroughs                           |
+Source: [NYC TLC — Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
 
-Official source: [NYC Taxi and Limousine Commission — Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
+| File | Repository-relative path |
+|---|---|
+| January 2024 trips | `datasets/raw/fhvhv_tripdata_2024-01.parquet` |
+| Geographic lookup | `datasets/lookup/taxi_zone_lookup.csv` |
 
-The trip data is distributed in **Apache Parquet**, a column-oriented binary format well suited to large analytical datasets: Spark can read the columns needed for a query and potentially reduce unnecessary input I/O. The zone lookup is a much smaller **CSV** reference table. These different formats do not prevent joining them in Spark.
+Parquet is a binary columnar format that allows Spark to read the required columns, potentially reducing I/O. The CSV maps taxi-zone identifiers to their geographic information.
 
-### 2.2 Spark execution environment — notebook section 1
+### 2.2 Spark Initialization — Cell 1
 
-The notebook imports `SparkSession` and `pyspark.sql.functions`, then creates a session named `NYC Mobility - Data Understanding` with `master("local[2]")`.
+The notebook uses PySpark DataFrame APIs through `SparkSession` and `pyspark.sql.functions`. The `local[2]` configuration runs with two local threads in the Dev Container, without using the AWS cluster.
 
-**What it does:** initializes the Spark DataFrame API and assigns two local execution threads for notebook exploration.
+### 2.3 Dataset Loading — Cell 2
 
-**Why:** a Spark session is needed to read Parquet/CSV files and perform distributed-style transformations and actions. The local configuration is convenient for early inspection; it **does not represent** the AWS deployment configuration or a meaningful performance benchmark of the final job.
+`download_if_missing()` checks file existence and nonzero size, automatically downloading missing files. Downloads are written to a temporary `.part` file, checked against `Content-Length` when available and renamed upon completion. Existing nonempty files are reused without downloading them again; the check does not certify the integrity of preexisting files.
 
-The startup messages about Java incubator modules and the default Log4j level were **warnings, not fatal errors**: subsequent reads and computations succeeded.
-
-### 2.3 Dataset loading — notebook section 2
-
-The trip file is read with `spark.read.parquet(...)`. The geographic lookup is read with the Spark CSV reader, using `header=True` and `inferSchema=True`.
-
-**Why:** Parquet stores an embedded schema, while the CSV needs its first row interpreted as column headers and its types inferred. Using absolute `/workspace/...` paths avoids ambiguity about the notebook's current working directory inside Docker.
-
-The resulting DataFrames are named `trips` and `zones`. Reading them establishes reusable logical inputs for later checks; Spark evaluates most computations lazily when actions are triggered.
+Spark loads trips into `trips` through the Parquet reader and the lookup into `zones` through the CSV reader with headers and schema inference. Paths are resolved relative to `/workspace/datasets`.
 
 ## 3. Notebook steps and findings
 
-### 3.1 Schema inspection and first records — notebook section 3
+The results below refer to January 2024. The updated quality, geographic validation and cleaning checks were executed successfully.
 
-**Operations:**
+### 3.1 Schema Inspection and Data Preview — Cell 3
 
-- `trips.printSchema()` inspects all available field names and Spark data types.
-- `trips.count()` gives the number of records.
-- `trips.select(...).show(10, truncate=False)` displays the six fields most relevant to the job.
-- `zones.printSchema()` and `zones.show(10, truncate=False)` inspect the geographic reference table.
+`printSchema()` and `show()` inspect the types and records of both DataFrames.
 
-**Why:** identifying column names and types at the start prevents incorrect assumptions during joins and grouping. Displaying a small set of actual records confirms the interpretation of timestamps, numeric zone IDs, durations, and distances without collecting the whole dataset to the driver.
+| Field | Spark type | Meaning |
+|---|---|---|
+| `pickup_datetime` | `timestamp_ntz` | Pickup timestamp |
+| `dropoff_datetime` | `timestamp_ntz` | Dropoff timestamp |
+| `PULocationID` | `integer` | Origin zone |
+| `DOLocationID` | `integer` | Destination zone |
+| `trip_time` | `long` | Recorded duration (s) |
+| `trip_miles` | `double` | Recorded distance (miles) |
 
-**Observed trip schema:** 24 columns. The key fields have these Spark types:
+The timestamps do not incorporate a time zone. Distance is examined for data quality purposes, but it is not required by the main job's indicators.
 
-| Field              | Spark type      | Analytical role                          |
-| ------------------ | --------------- | ---------------------------------------- |
-| `pickup_datetime`  | `timestamp_ntz` | Time bucket and pickup timestamp         |
-| `dropoff_datetime` | `timestamp_ntz` | Drop-off timestamp and chronology checks |
-| `PULocationID`     | `integer`       | Origin-zone key                          |
-| `DOLocationID`     | `integer`       | Destination-zone key                     |
-| `trip_time`        | `long`          | Trip duration, in seconds                |
-| `trip_miles`       | `double`        | Trip distance, in miles                  |
+The lookup contains `LocationID` (integer), `Borough`, `Zone` and `service_zone` (strings). `LocationID` is the key used to associate origin and destination with their geographic zones.
 
-The remaining fields describe additional operational and payment aspects of the trips; they are not all required by the approved main job. Notably, `timestamp_ntz` represents a timestamp **without an embedded time zone**. Consistent timestamp interpretation will matter when constructing hourly and monthly groupings.
+### 3.2 Dataset Size and Temporal Coverage — Cell 4
 
-**Observed lookup schema:** `LocationID: integer`, `Borough: string`, `Zone: string`, `service_zone: string`.
+| Indicator | Observed result |
+|---|---:|
+| Trips | 19,663,930 |
+| Columns | 24 |
+| First pickup | 2024-01-01 00:00:00 |
+| Last pickup | 2024-01-31 23:59:59 |
+| Lookup records | 265 |
 
-The intended join maps `trips.PULocationID` or `trips.DOLocationID` to `zones.LocationID`. Because a trip has both an origin and a destination, the lookup may need to be joined twice with distinct aliases when enriching both sides.
+The counts `total_trips` and `total_zones` are retained for subsequent checks, avoiding repeated actions. The temporal range concerns pickups, not necessarily dropoffs.
 
-### 3.2 Dataset size and temporal coverage — notebook section 4
+### 3.3 Data Quality Analysis — Cell 5
 
-**Operations:** `count`, `len(trips.columns)`, minimum/maximum `pickup_datetime`, and count of zone-lookup records.
+A single aggregation using `count_condition()` collects conditional counts and duration statistics. The output is displayed vertically for readability.
 
-| Measurement         |         Observed result |
-| ------------------- | ----------------------: |
-| HVFHV trip records  |          **19,663,930** |
-| Trip columns        |                  **24** |
-| Earliest pickup     | **2024-01-01 00:00:00** |
-| Latest pickup       | **2024-01-31 23:59:59** |
-| Rows in zone lookup |                 **265** |
+| Check | Result |
+|---|---:|
+| Nulls in the six inspected columns | 0 per column |
+| Non-positive durations | 2 |
+| Non-positive distances | 3,286 |
+| Dropoff earlier than pickup | 0 |
+| Median positive duration (s) | 912 |
+| Maximum duration (s) | 52,060 |
+| Timestamp-duration discrepancies > 60 s | 0 |
 
-**Why:** the record count quantifies the working scale; the temporal range verifies that this input covers the expected January pickup dates; and the reference-table count gives an initial sense of geographic cardinality.
+The approximate median (`percentile_approx`, quantile 0.5) is 15 min 12 s. The maximum is 14 h 27 min 40 s, a potential outlier that warrants caution when interpreting means and ranges; no arbitrary upper-duration filter is introduced. Comparing `trip_time` with the timestamp difference using `timestampdiff` reveals no discrepancies greater than 60 seconds. This does not imply exact agreement for every record; the threshold is diagnostic only.
 
-**Interpretation:** January alone contains approximately 19.7 million rows, enough to expose realistic aggregation and join challenges. However, **row count is not file size**: the final check that the combined 2023–2024 input exceeds 5 GB still has to be performed on actual files. Also, 265 lookup **rows** is not yet proof that every `LocationID` appears exactly once; uniqueness should be checked separately before relying on one-to-one lookup joins.
+Anomaly counts may overlap. The absence of nulls concerns only the six inspected columns.
 
-### 3.3 Missing values and invalid basic measurements — notebook section 5
+### 3.4 Anomalous Trips Inspection — Cell 6
 
-**Operations:** for each of the six selected fields, sum the Boolean indicator `isNull()`. In a separate aggregation, count rows meeting three potentially invalid conditions:
+Inspecting anomalous records reveals two trips with zero duration and distance, identical timestamps and matching origin and destination zones. The displayed zero-distance examples generally have positive durations. The preview does not represent every anomalous record, motivating the additional check in cell 8.
 
-- `trip_time <= 0`;
-- `trip_miles <= 0`;
-- `dropoff_datetime < pickup_datetime`.
+### 3.5 Geographic Identifier Validation — Cell 7
 
-**Why:** null keys would undermine joins, null timestamps would prevent time bucketing, and non-positive numerical measurements or chronologically inverted trips could bias the computed indicators. This step makes the cleaning policy **evidence-based** rather than arbitrary.
+Lookup IDs are deduplicated and collected on the driver in `valid_zone_ids`. Assertions check the absence of null IDs and equality between the number of distinct keys and `total_zones`. Both assertions passed: all 265 lookup IDs are non-null and unique.
 
-| Quality check                    |       Observed result |
-| -------------------------------- | --------------------: |
-| Nulls in the six selected fields | **0 for every field** |
-| Non-positive `trip_time`         |         **2 records** |
-| Non-positive `trip_miles`        |     **3,286 records** |
-| Drop-off earlier than pickup     |         **0 records** |
+Observed origin and destination IDs are compared with the lookup through a `left_anti` join. The updated execution confirms that no observed IDs are absent from the lookup. Coverage does not imply that every ID represents an ordinary NYC zone: the lookup also includes special categories.
 
-Non-positive distances represent approximately **0.0167%** of the January trips. The null check applies **only to the six selected fields**, not all 24 columns. These three anomaly counts are not necessarily disjoint: in fact, the two zero-duration records also have zero distance.
+### 3.6 Non-Positive Distance Analysis — Cell 8
 
-### 3.4 Inspecting anomalous trips — notebook section 6
+The `non_positive_distance` DataFrame contains trips with `trip_miles <= 0`. Conditional counts reuse `count_condition()`.
 
-**Operations:** filter trips with `trip_time <= 0` and separately filter trips with `trip_miles <= 0`, then show relevant columns for inspection.
+| Check | Observed result |
+|---|---:|
+| Non-positive distances | 3,286 |
+| Same origin and destination zone | 3,219 |
+| Different origin and destination zones | 67 |
+| Positive duration | 3,284 |
+| Negative distances | 0 |
 
-**Observed behavior:**
+Almost all zero-distance trips have positive durations. The 67 records with different zones indicate a possible recording anomaly, without establishing its cause. These records should not automatically be excluded from flow and duration analysis.
 
-- The **two** non-positive-duration rows both show `trip_time = 0`, `trip_miles = 0`, matching pickup/drop-off timestamps, and the same origin and destination zone.
-- The first **20** non-positive-distance rows shown all have `trip_miles = 0` but typically have **positive** durations; these displayed examples have matching origin/destination zone IDs.
+## 4. Data Cleaning and Validation — Cell 9
 
-**Why:** a count indicates how frequent anomalies are, but inspecting actual rows helps determine whether different anomaly types need different handling. A zero-distance trip is not automatically a duplicate or an impossible trip: the distance may be inaccurately reported, and an origin/destination zone covers an area rather than a single point.
+The `valid_trips` DataFrame applies the same conditions as the baseline:
 
-**Interpretation:** the two zero-duration trips cannot contribute meaningful travel-time statistics. By contrast, a trip with a positive duration and zero recorded distance may still contribute to **pickup/drop-off counts** and potentially to **duration statistics**, subject to the agreed validity rules. The first 20 displayed examples are **not** sufficient to characterize all 3,286 anomalous-distance records, which motivates section 3.6.
+- Non-null pickup and dropoff timestamps.
+- Non-null, strictly positive `trip_time`.
+- `dropoff_datetime >= pickup_datetime`.
+- Both geographic IDs present in `valid_zone_ids`.
 
-### 3.5 Geographic identifier coverage — notebook section 7
+Positive distance is not required by the main job. One aggregation calculates the valid trip count and how many valid trips have positive distances. No separate distance DataFrame is created. The original data remains unchanged.
 
-**Operations:** construct distinct identifiers from origin and destination zones using `select`, `union`, and `distinct`; compare them with the distinct `LocationID` values in the zone lookup using a **left anti join**.
+| Indicator | Observed result |
+|---|---:|
+| Original trips | 19,663,930 |
+| Valid trips | 19,663,928 |
+| Removed trips | 2 |
+| Valid trips with positive distance | 19,660,644 |
 
-**Why:** a left anti join returns the IDs present in trip records that have **no matching** reference-table ID. Such mismatches would require a missing-zone policy and might result in dropped records if an inner join were used later.
+The assertion `0 <= distance_valid_count <= valid_count <= total_trips` passed. Only the two zero-duration trips were removed (approximately 0.000010% of the input). The remaining 3,284 zero-distance trips are retained for the main job.
 
-**Observed result:** **no unknown location IDs** were returned for January 2024.
+## 5. Conclusions and shutdown — Cell 10
 
-**Interpretation:** the zone lookup **covers all distinct origin and destination identifiers used by the January trip file**. This check does not establish the lookup's key uniqueness, the geographic validity of any special codes, or the corresponding result for all later/earlier months.
-
-### 3.6 Detailed zero-distance diagnostics — notebook section 8
-
-**Operations:** filter `trip_miles <= 0`, then compute conditional counts according to whether the pickup and drop-off IDs match, whether the recorded trip duration is positive, and whether the distance is negative.
-
-| Diagnostic within non-positive-distance trips | Observed count | Share of 3,286 |
-| --------------------------------------------- | -------------: | -------------: |
-| All non-positive-distance trips               |      **3,286** |       **100%** |
-| Same pickup and drop-off zone                 |      **3,219** |     **97.96%** |
-| Different pickup and drop-off zone            |         **67** |      **2.04%** |
-| Positive duration                             |      **3,284** |     **99.94%** |
-| Negative distance                             |          **0** |         **0%** |
-
-**Why:** this distinguishes likely within-zone reporting cases from cases where the numeric distance conflicts with distinct recorded origin/destination zones. It also verifies that the `<= 0` category consists of **zero**, not negative, distances in January 2024.
-
-**Interpretation:** most zero-distance records have the same zone at both ends, but **67** are associated with distinct zones and merit attention. This does **not** prove the cause of the discrepancy: distance could be missing or encoded as zero, or other recording problems might exist. The diagnostic supports a conservative policy that preserves otherwise usable records for flow counts while excluding zero-distance values from distance-based calculations.
-
-## 4. Proposed cleaning policy — notebook section 9
-
-The next logical operation is to create separate filtered DataFrames rather than permanently overwrite the raw source. This keeps the original observations reproducible and makes each downstream metric's eligibility rules explicit.
-
-| Analytical view        | Proposed conditions                                                                      | Intended use                                                |
-| ---------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `valid_trips`          | `trip_time > 0`, `dropoff_datetime >= pickup_datetime`, non-null origin/destination keys | Departure and arrival counts; duration-based route analysis |
-| `distance_valid_trips` | All `valid_trips` conditions **and** `trip_miles > 0`                                    | Distance and distance-derived statistics                    |
-
-**Why these rules?**
-
-- A strictly positive `trip_time` is necessary for interpretable duration statistics; the two January zero-duration records are excluded.
-- A non-decreasing time sequence protects against reversed timestamps. (No such reversal was observed in January.)
-- Non-null location keys are necessary for matching trips to zones. The January sample has no nulls among these two fields, and the distinct IDs were all covered by the lookup.
-- Requiring a positive distance **only for distance-specific measures** avoids deleting otherwise usable trips from counts or duration analyses.
-
-**Expected counts (inferred from the previous diagnostics, not yet confirmed by a shared output of this cell):**
-
-- `valid_trips`: **19,663,928** = 19,663,930 − 2;
-- `distance_valid_trips`: **19,660,644** = 19,663,930 − 3,286.
-
-## 5. Conclusions
-
-1. The source is readable in the supplied local Spark/Dev Container setup, and the main mobility fields have suitable data types.
-2. January 2024 comprises **19,663,930 trips** and covers the full calendar month's **pickup** timestamps.
-3. None of the six fields selected for the principal analysis has null values in January.
-4. There are **2 zero-duration** trips and **3,286 zero-distance** trips; there are no negative distances and no inverted pickup/drop-off timestamps under the checked definitions.
-5. Of the zero-distance trips, **3,219** have matching origin/destination zone IDs and **67** have different IDs.
-6. Every observed January origin/destination zone ID has a matching key in the lookup table.
-7. A **metric-specific cleaning strategy** is preferable to dropping all rows with any distance anomaly, because departure/arrival counts and distance statistics have different validity requirements.
+Preliminary profiling confirms the availability of the required fields, coverage of observed IDs and a limited number of duration and distance anomalies. The cleaning policy retains trips suitable for mobility indicators without imposing a positive-distance requirement. All reported quality and cleaning checks completed successfully. Extreme durations remain a limitation to consider in the final analysis. `spark.stop()` terminates the local application.
