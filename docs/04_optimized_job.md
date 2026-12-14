@@ -1,0 +1,117 @@
+# NYC Mobility Analysis — Optimized RDD Implementation
+
+**Course:** Big Data (81932), University of Bologna — A.Y. 2026/27  
+**Companion notebook:** [`04_optimized_job.ipynb`](../src/main/python/04_optimized_job.ipynb)  
+**Previous phase:** [Baseline Job](03_baseline_job.md)  
+**Language:** English | [Italiano](ita/04_optimized_job_IT.md)  
+**Status:** Implemented; local aggregate validation passed on the sample (14 December 2026). Exact output equivalence and performance evaluation remain pending.
+
+## 1. Purpose and scope
+
+The optimized implementation preserves the baseline's cleaning rules, analytical keys, indicators and output structures while reducing shuffle dependencies, limiting recomputation and controlling partitioning. The [exam project instructions](../readmes/project.md) require exactly equivalent results and a performance evaluation of both Scala implementations on AWS.
+
+This document focuses on implementation differences. Indicator definitions, input quality and sampling decisions are described in [Baseline Job](03_baseline_job.md), [Data Understanding](01_data_understanding.md) and [Sample Preparation](02_sample_preparation.md).
+
+## 2. Inputs and environment
+
+Both jobs use the same 153,410-trip sample (January and July 2023/2024, 6.77 MB including lookup and auxiliary files), the 265-record geographic lookup and five trip attributes. The local Dev Container runs Spark 4.2.0 with `local[2]`. `NUM_PARTITIONS = 2` explicitly configures the optimized keyed operations; this is a local development choice, not a proven optimal cluster configuration.
+
+## 3. Implementation and results
+
+### 3.1 Part 1 — Setup and Data Preparation (cells 1–4)
+
+Cells 1–3 retain the baseline input projection and geographic ID uniqueness check, adding the partition configuration and `StorageLevel` import. Cell 4 persists `valid_trips_rdd` with `MEMORY_AND_DISK` after applying the unchanged cleaning predicate. Its `count()` materializes the RDD; all 153,410 trips pass.
+
+Persistence allows the filtered records to be reused by flow aggregation, route aggregation and validation without repeating their upstream transformations while cached partitions remain available. The storage level supports disk storage when memory is insufficient. Persistence itself is lazy and has a resource cost (Lab 102, slides 77–79).
+
+### 3.2 Part 2 — Zone Mobility Flow Analysis (cells 5–8)
+
+Cells 5–6 replace separate pickup/dropoff aggregations and `fullOuterJoin()` with one `flatMap()` and `reduceByKey(merge_flows, numPartitions=NUM_PARTITIONS)`. Each trip produces two events using its respective endpoint timestamp and location:
+
+```text
+(pickup_key, (1, 0))
+(dropoff_key, (0, 1))
+```
+
+The merge function sums both components. Associativity and commutativity enable map-side aggregation, retaining keys with only pickups or only dropoffs without an outer join. The temporal key remains `(year, month, hour, location_id)` (hour of day across the month). See Lab 101, slides 30, 33–34.
+
+Cell 7 uses `mapValues()` to derive `(pickups, dropoffs, dropoffs - pickups)` while preserving the partitioner. The resulting `mobility_imbalance_rdd` is persisted with `MEMORY_AND_DISK` because it is reused for validation, two mobility joins and export. Cell 8 retains the baseline `fold()` validation and inspects the flow lineage.
+
+| Metric | Baseline | Optimized |
+|---|---:|---:|
+| Pickup groups | 20,923 | 20,923 |
+| Dropoff groups | 21,034 | 21,034 |
+| Mobility groups | 22,727 | 22,727 |
+| Pickups / dropoffs | 153,410 each | 153,410 each |
+| Global net flow | 0 | 0 |
+| Invalid mobility groups | 0 | 0 |
+| Flow shuffle dependencies | 2 | 1 |
+
+### 3.3 Part 3 — Origin-Destination Analysis (cells 9–10)
+
+Cell 9 replaces `groupByKey()` with `reduceByKey(merge_route_statistics, ...)`. Each trip initializes `(1, duration, duration, duration)` for its original OD key. The merge sums counts and durations and combines minima/maxima. Partial statistics can be computed before shuffling, rather than retaining individual durations. The output structure `(count, total_duration, min_duration, max_duration)` is unchanged.
+
+This replacement retains one shuffle. On the sample, 153,410 trips form 136,621 groups (1.12 trips per group on average), so aggregation opportunities are limited and the larger intermediate tuples may offset savings. Shuffle volume must be measured, not assumed to decrease.
+
+Cell 10 retains the explicit baseline checks. Both duration totals equal 174,940,270 seconds, trip conservation holds and no invalid route groups are found.
+
+### 3.4 Part 4 — Mobility Indicators Integration (cells 11–13)
+
+**Cell 11 — Controlled partitioning.** Two distributed joins still attach origin and destination mobility indicators. Both specify `numPartitions=NUM_PARTITIONS`; the output has two partitions instead of six. `mapValues()` preserves the flow partitioner, but route re-keying with `map()` does not preserve the previous partitioner. The observed lineage contains two join shuffles; equal partition counts alone do not eliminate redistribution (Lab 102, slides 57–63). The larger mobility RDD is not collected for broadcasting.
+
+**Cell 12 — Broadcast geographic enrichment.** `zones_rdd.collectAsMap()` gathers only the 265 unique lookup records. `sc.broadcast()` distributes this read-only dictionary, and `enrich_route()` retrieves both endpoint descriptions locally through `.value`. This replaces two distributed joins with a single `map()` transformation, removing two shuffle dependencies while preserving the nested output structure. All retained endpoint IDs belong to the lookup, so direct dictionary access is appropriate. Broadcast still entails data distribution, but no route shuffle (Lab 102, slides 81–82).
+
+**Cell 13 — Partial borough aggregation.** The baseline's `create_borough_pair()` semantics are retained. `reduceByKey(merge_borough_statistics, ...)` sums trip counts, duration totals and both trip-count-weighted net-flow numerators, while retaining duration extrema. The departure-based borough key and all six value components are unchanged. With 136,621 enriched groups aggregated into 2,535 final groups (53.89 input records per group on average), this stage offers greater potential for partial aggregation than OD aggregation, subject to key distribution across partitions.
+
+### 3.5 Part 5 — Results and Execution Analysis (cells 14–17)
+
+**Cell 14:** the same final conservation, duration-bound and join-cardinality checks as the baseline pass:
+
+| RDD | Groups | Trips | Duration (s) | Invalid |
+|---|---:|---:|---:|---:|
+| Route statistics | 136,621 | 153,410 | 174,940,270 | 0 |
+| Integrated routes | 136,621 | 153,410 | 174,940,270 | 0 |
+| Enriched routes | 136,621 | 153,410 | 174,940,270 | 0 |
+| Final mobility | 2,535 | 153,410 | 174,940,270 | 0 |
+
+The same seven geographic categories occur, including EWR and N/A.
+
+**Cell 15:** distributed JSON Lines exports retain the baseline format: `zone_mobility` (22,727 expected records), `enriched_routes` (136,621) and `final_mobility` (2,535). The intended output location is `outputs/optimized/sample_<run_id>/`, with `optimized_export_` job groups. In the inspected notebook, all exports succeeded but used the old baseline path `outputs/baseline/sample_20261214_123136_427009/` and baseline job-group labels. Keep that run separate from the genuine baseline (`sample_20261214_122952_715525`). The corrected export configuration must be confirmed in the final saved notebook. Exported JSON records have not yet been independently compared.
+
+**Cell 16:** prints the full lineage and partition summary; see Section 4.
+
+**Cell 17:** `unpersist()` releases the two persisted RDDs, `zones_broadcast.destroy()` releases the broadcast, and `spark.stop()` terminates the application. The saved output confirms successful cleanup and shutdown. All 17 code cells have consecutive execution counts (18–34) and no error outputs in the inspected notebook.
+
+## 4. Observed execution structure
+
+The latest inspected local baseline and optimized lineages contain the following distinct `ShuffledRDD` instances:
+
+| Operation | Baseline IDs | Optimized IDs |
+|---|---|---|
+| Zone flow aggregation | 18, 23 | 20 |
+| OD aggregation | 33 | 27 |
+| Origin mobility join | 45 | 39 |
+| Destination mobility join | 52 | 46 |
+| Origin geographic join | 61 | — |
+| Destination geographic join | 68 | — |
+| Final aggregation | 73 | 54 |
+| **Total** | **8** | **5** |
+
+The observed reduction is **37.5%** in distinct shuffle dependencies of the final lineage, not in elapsed time or bytes shuffled. IDs are run-specific. The optimized application ID is `local-1797251483384`; Spark UI was available at `http://localhost:4040` during the run.
+
+| RDD | Baseline partitions | Optimized partitions |
+|---|---:|---:|
+| Input / mobility / OD | 2 | 2 |
+| Integrated routes | 6 | 2 |
+| Enriched routes | 10 | 2 |
+| Final mobility | 10 | 2 |
+
+The joins still have intermediate four-partition unions in the optimized lineage; their outputs have two partitions. Fewer partitions are not inherently faster. Parallelism and task sizes must be assessed on AWS.
+
+The optimized lineage shows both persisted RDDs fully cached at inspection time: `valid_trips_rdd` (2.9 MiB) and `mobility_imbalance_rdd` (181.8 KiB), two cached partitions each, with zero disk storage. This measures cached blocks, not total application memory or shuffle spill.
+
+## 5. Next steps
+
+Aggregate checks agree with the baseline, but exact equivalence requires comparing all three exported key-value datasets, detecting missing or duplicate keys and unequal values independently of record order and file count. The planned Results Validation notebook will perform this check.
+
+The final performance evaluation will use both Scala implementations on AWS, comparable inputs and resources, and Spark histories. Execution time, shuffle read/write, task distributions, spill and persistence costs must be measured before claiming a speedup. Local sample lineage establishes structural improvements, not full-dataset performance.
