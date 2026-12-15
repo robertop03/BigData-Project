@@ -105,7 +105,7 @@ object MobilityApp {
 
       // Persist valid trips only in optimized mode
       if (mode == "optimized") {
-        validTrips.persist(StorageLevel.MEMORY_AND_DISK)
+        validTrips.persist(StorageLevel.MEMORY_AND_DISK_SER)
       }
 
       // Evaluate trip counts only when validation is enabled
