@@ -299,3 +299,6 @@ __pycache__/
 
 # Generated Spark job outputs
 /outputs/
+
+# AWS benchmark event logs
+!/event_logs/aws/**/*.zip
