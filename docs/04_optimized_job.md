@@ -14,7 +14,7 @@ This document focuses on implementation differences. Indicator definitions, inpu
 
 ## 2. Inputs and environment
 
-Both jobs use the same 153,410-trip sample (January and July 2023/2024, 6.77 MB including lookup and auxiliary files), the 265-record geographic lookup and five trip attributes. The local Dev Container runs Spark 4.2.0 with `local[4]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configures eight partitions for optimized keyed operations (two per execution thread), following the rule of thumb in Lab 102, slide 50. This is an initial development configuration, not an experimentally proven optimum.
+Both jobs use the same 153,410-trip sample (January and July 2023/2024, 6.77 MB including lookup and auxiliary files), the 265-record geographic lookup and five trip attributes. This development sample is separate from the full benchmark, which covers January–December 2023 (5.82 GB). The local Dev Container runs Spark 4.2.0 with `local[4]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configures eight partitions for optimized keyed operations (two per execution thread), following the rule of thumb in Lab 102, slide 50. This is an initial development configuration, not an experimentally proven optimum.
 
 ## 3. Implementation and results
 

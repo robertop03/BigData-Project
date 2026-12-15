@@ -14,7 +14,7 @@ Il documento si concentra sulle differenze implementative. Le definizioni degli 
 
 ## 2. Input e ambiente di esecuzione
 
-Entrambi i job utilizzano lo stesso sample di 153.410 corse (gennaio e luglio 2023/2024, 6,77 MB inclusi lookup e file ausiliari), il lookup geografico di 265 record e cinque attributi delle corse. Il Dev Container locale esegue Spark 4.2.0 con `local[4]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configura otto partizioni per le operazioni per chiave dell'optimized (due per thread di elaborazione), seguendo la regola empirica del Lab 102, slide 50. È una configurazione iniziale di sviluppo, non un optimum dimostrato sperimentalmente.
+Entrambi i job utilizzano lo stesso sample di 153.410 corse (gennaio e luglio 2023/2024, 6,77 MB inclusi lookup e file ausiliari), il lookup geografico di 265 record e cinque attributi delle corse. Il sample è distinto dal benchmark completo, che comprende gennaio–dicembre 2023 (5,82 GB). Il Dev Container locale esegue Spark 4.2.0 con `local[4]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configura otto partizioni per le operazioni per chiave dell'optimized (due per thread di elaborazione), seguendo la regola empirica del Lab 102, slide 50. È una configurazione iniziale di sviluppo, non un optimum dimostrato sperimentalmente.
 
 ## 3. Implementazione e risultati
 

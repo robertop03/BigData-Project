@@ -17,7 +17,7 @@ Il baseline è l'implementazione di riferimento del job approvato. Analizza i fl
 | Sample delle corse | `datasets/sample/trips/` |
 | Lookup geografico | `datasets/sample/taxi_zone_lookup.csv` |
 
-Il sample contiene 153.410 corse di gennaio e luglio 2023 e 2024 (6,77 MB complessivi). Il Dev Container monta la repository in `/workspace`. Tutti i risultati riportati riguardano il sample, non il dataset completo. Si rimanda a [Data Understanding](01_data_understanding_IT.md) e [Sample Preparation](02_sample_preparation_IT.md) per fonte, regole di pulizia e campionamento.
+Il sample contiene 153.410 corse di gennaio e luglio 2023 e 2024 (6,77 MB complessivi). I dati del 2024 appartengono esclusivamente al sample di sviluppo e validazione; il benchmark completo comprende gennaio–dicembre 2023 (5,82 GB). Il Dev Container monta la repository in `/workspace`. Tutti i risultati riportati riguardano il sample, non il dataset completo. Si rimanda a [Data Understanding](01_data_understanding_IT.md) e [Sample Preparation](02_sample_preparation_IT.md) per fonte, regole di pulizia e campionamento.
 
 ## 3. Implementazione e risultati
 

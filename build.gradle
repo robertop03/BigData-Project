@@ -9,8 +9,12 @@ plugins {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_25
-    targetCompatibility = JavaVersion.VERSION_25
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(ScalaCompile).configureEach {
+    scalaCompileOptions.additionalParameters = ['-release:17']
 }
 
 shadowJar { zip64 = true }
@@ -62,10 +66,10 @@ dependencies {
     implementation 'org.scala-lang:scala-library:2.13.17'
     implementation 'org.scala-lang:scala-reflect:2.13.17'
     implementation 'org.scala-lang:scala-compiler:2.13.17'
-    implementation 'org.apache.spark:spark-core_2.13:4.2.0'
-    implementation 'org.apache.spark:spark-sql_2.13:4.2.0'
-    implementation 'org.apache.spark:spark-streaming_2.13:4.2.0'
-    implementation 'org.apache.spark:spark-hive_2.13:4.2.0'
+    implementation 'org.apache.spark:spark-core_2.13:4.1.1'
+    implementation 'org.apache.spark:spark-sql_2.13:4.1.1'
+    implementation 'org.apache.spark:spark-streaming_2.13:4.1.1'
+    implementation 'org.apache.spark:spark-hive_2.13:4.1.1'
 
     //implementation 'org.scala-sbt:compiler-bridge_2.12:1.9.3'
 

@@ -4,7 +4,7 @@
 
 ## Overview
 
-NYC Mobility Analysis investigates urban mobility patterns using New York City High Volume For-Hire Vehicle (HVFHV) trip records. The project combines zone-level pickup and dropoff flows with origin–destination trip volumes and travel-time statistics, comparing mobility across hours of the day, months, years and geographic areas.
+NYC Mobility Analysis investigates urban mobility patterns using New York City High Volume For-Hire Vehicle (HVFHV) trip records. The project combines zone-level pickup and dropoff flows with origin–destination trip volumes and travel-time statistics, comparing mobility across hours of the day, months and geographic areas during 2023.
 
 The approved analytical job is implemented with Apache Spark RDDs. Two equivalent versions (baseline and optimized) are developed locally before deployment as a Scala application on AWS Virtual Lab.
 
@@ -14,33 +14,33 @@ The approved analytical job is implemented with Apache Spark RDDs. Two equivalen
 
 | Input | Description |
 |---|---|
-| Full trip dataset | 24 monthly HVFHV Parquet files (January 2023–December 2024), approximately 11.6 GB based on verified HTTP metadata |
+| Full trip dataset | 12 monthly HVFHV Parquet files (January–December 2023), approximately 5.82 GB based on verified HTTP metadata |
 | Geographic lookup | [Taxi Zone Lookup CSV](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv), 265 unique location IDs |
 | Local development sample | 153,410 trips, 24 columns, 12 Parquet files, 6.77 MB including lookup and auxiliary files |
 
-The full dataset exceeds the course minimum of 5 GB, and the sample is within the 10 MB limit. The sample uses January and July of 2023 and 2024, with a sampling fraction of 0.002 and seed 42. It is intended for development and debugging, not as a statistically representative sample of the entire period.
+The full dataset exceeds the course minimum of 5 GB, and the sample is within the 10 MB limit. The development sample uses January and July of 2023 and 2024, with a sampling fraction of 0.002 and seed 42. The 2024 records are used exclusively for local development and sample validation (including the AWS sample test); they are not part of the 2023 production benchmark. The sample is not intended to be statistically representative of the benchmark year.
 
 <details>
-<summary>Direct download links — all 24 monthly Parquet files</summary>
+<summary>Direct download links — all 12 monthly Parquet files for 2023</summary>
 
-| Month | 2023 | 2024 |
-|---|---|---|
-| 01 | [2023-01](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-01.parquet) | [2024-01](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-01.parquet) |
-| 02 | [2023-02](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-02.parquet) | [2024-02](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-02.parquet) |
-| 03 | [2023-03](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-03.parquet) | [2024-03](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-03.parquet) |
-| 04 | [2023-04](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-04.parquet) | [2024-04](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-04.parquet) |
-| 05 | [2023-05](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-05.parquet) | [2024-05](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-05.parquet) |
-| 06 | [2023-06](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-06.parquet) | [2024-06](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-06.parquet) |
-| 07 | [2023-07](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-07.parquet) | [2024-07](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-07.parquet) |
-| 08 | [2023-08](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-08.parquet) | [2024-08](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-08.parquet) |
-| 09 | [2023-09](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-09.parquet) | [2024-09](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-09.parquet) |
-| 10 | [2023-10](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-10.parquet) | [2024-10](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-10.parquet) |
-| 11 | [2023-11](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-11.parquet) | [2024-11](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-11.parquet) |
-| 12 | [2023-12](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-12.parquet) | [2024-12](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2024-12.parquet) |
+| Month | 2023 |
+|---|---|
+| 01 | [2023-01](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-01.parquet) |
+| 02 | [2023-02](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-02.parquet) |
+| 03 | [2023-03](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-03.parquet) |
+| 04 | [2023-04](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-04.parquet) |
+| 05 | [2023-05](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-05.parquet) |
+| 06 | [2023-06](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-06.parquet) |
+| 07 | [2023-07](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-07.parquet) |
+| 08 | [2023-08](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-08.parquet) |
+| 09 | [2023-09](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-09.parquet) |
+| 10 | [2023-10](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-10.parquet) |
+| 11 | [2023-11](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-11.parquet) |
+| 12 | [2023-12](https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2023-12.parquet) |
 
 </details>
 
-Original files are downloaded locally as needed and excluded from Git. The full dataset and debugging sample will be uploaded to S3 for distributed execution. The schemas of the four sampled months have been checked and their geographic IDs normalized; compatibility across the remaining months must be addressed before full-dataset processing.
+Original files are downloaded locally as needed and excluded from Git. The 12 benchmark files and the debugging sample are available on S3 for distributed execution. All 12 benchmark files have been checked for the five required columns and compatible types. The geographic IDs are normalized to `long` before combining the monthly inputs.
 
 ## Analytical pipeline
 
@@ -80,8 +80,8 @@ Prerequisites: Docker and VS Code with the Dev Containers extension.
 
 1. Open the repository in VS Code and select **Dev Containers: Reopen in Container**. The project is mounted at `/workspace`.
 2. Open the notebooks in `src/main/python/` using the container's Python kernel.
-3. Run `01_data_understanding.ipynb` to explore January 2024. Missing source files are downloaded automatically.
-4. Run `02_sample_preparation.ipynb` to check the full dataset metadata and validate or generate the sample. Required monthly files and lookup are downloaded if needed; the existing sample is reused.
+3. Run `01_data_understanding.ipynb` to explore January 2024 as a separate development and data-quality check. Missing source files are downloaded automatically.
+4. Run `02_sample_preparation.ipynb` to check source metadata, download the source files, verify the required schemas and validate or generate the development sample. The 2023 subset is the input for the full benchmark. Required monthly files and lookup are downloaded if needed; the existing sample is reused.
 5. Run `03_baseline_job.ipynb` to execute and validate the baseline on the sample. The three JSON Lines outputs are written under `outputs/baseline/sample_<run_id>/`.
 6. Run `04_optimized_job.ipynb` to generate the optimized outputs under `outputs/optimized/sample_<run_id>/`.
 7. Run `05_results_validation.ipynb` to compare the latest output directories for both versions. Outputs are generated locally and ignored by Git; rerun both jobs after a fresh clone.

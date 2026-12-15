@@ -8,7 +8,7 @@
 
 Il notebook analizza struttura, dimensioni e qualità dei dati HVFHV della NYC TLC, individuando le informazioni necessarie per lo studio dei flussi di corse e delle durate delle tratte origine–destinazione. I controlli supportano la definizione delle regole di pulizia utilizzate dal baseline e dall'optimized.
 
-L'esplorazione riguarda gennaio 2024: i risultati non sono automaticamente generalizzabili all'intero biennio 2023–2024. Il campionamento per lo sviluppo del job è descritto nella [fase successiva](02_sample_preparation_IT.md), nel rispetto del limite di 10 MB previsto dal [progetto d'esame](../../readmes/project.md).
+L'esplorazione riguarda gennaio 2024 come verifica di sviluppo e qualità dei dati, distinta dal benchmark completo gennaio–dicembre 2023. I risultati numerici non sono automaticamente generalizzabili al dataset del benchmark 2023. Il campionamento per lo sviluppo del job è descritto nella [fase successiva](02_sample_preparation_IT.md), nel rispetto del limite di 10 MB previsto dal [progetto d'esame](../../readmes/project.md).
 
 ## 2. Fonti dei dati e ambiente di esecuzione
 

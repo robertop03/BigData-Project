@@ -17,7 +17,7 @@ The baseline is the reference implementation of the approved job. It analyzes tr
 | Trip sample | `datasets/sample/trips/` |
 | Geographic lookup | `datasets/sample/taxi_zone_lookup.csv` |
 
-The sample contains 153,410 trips from January and July of 2023 and 2024 (6.77 MB overall). The local Dev Container mounts the repository at `/workspace`. All results below refer to the sample, not the full dataset. See [Data Understanding](01_data_understanding.md) and [Sample Preparation](02_sample_preparation.md) for the source, cleaning policy and sampling method.
+The sample contains 153,410 trips from January and July of 2023 and 2024 (6.77 MB overall). The 2024 records are used only for development and sample validation; the full benchmark covers January–December 2023 (5.82 GB). The local Dev Container mounts the repository at `/workspace`. All results below refer to the sample, not the full dataset. See [Data Understanding](01_data_understanding.md) and [Sample Preparation](02_sample_preparation.md) for the source, cleaning policy and sampling method.
 
 ## 3. Implementation and results
 

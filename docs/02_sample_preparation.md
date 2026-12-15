@@ -7,7 +7,7 @@
 
 ## 1. Purpose and scope
 
-This notebook verifies the full dataset's advertised size, checks the schemas of four selected monthly files and prepares a small, reusable sample for local development. The [exam project instructions](../readmes/project.md) require at least 5 GB of source data and a debugging sample no larger than 10 MB.
+The full benchmark dataset consists of 12 monthly files covering January–December 2023 (approximately 5.82 GB). This notebook checks source availability and schemas and prepares a small, reusable development sample. The source inventory also includes 2024 files for development checks; only the 2023 files are passed to the full benchmark. The [exam project instructions](../readmes/project.md) require at least 5 GB of source data and a debugging sample no larger than 10 MB.
 
 DataFrames are used for Parquet reading, schema inspection, sampling and writing. This preparation is separate from the main RDD job and its performance evaluation.
 
@@ -26,9 +26,9 @@ Source: [NYC TLC Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-r
 
 ### 3.1 Dataset Availability and Size Verification — Cell 1
 
-HTTP `HEAD` requests retrieve the `Content-Length` of all 24 monthly files without downloading their contents. Successful checks populate `dataset_files` with filenames, URLs and byte sizes; failures are stored in `failed_files`. Assertions require all 24 files to be available and their combined advertised size to be at least 5,000,000,000 bytes.
+HTTP `HEAD` requests retrieve the `Content-Length` of the source inventory without downloading its contents. Successful checks populate `dataset_files` with filenames, URLs and byte sizes; failures are stored in `failed_files`. The notebook checks availability of all 24 source files (including auxiliary 2024 development data). The 2023 benchmark comprises the 12 entries for that year.
 
-The original verification returned 24/24 available files, no failures and **11.6 GB** of advertised data, exceeding the 5 GB requirement. This checks remote metadata, not the integrity of the full downloaded dataset.
+All 12 benchmark files were available. Summing their reported monthly sizes gives approximately **5.82 GB** (5,820.79 MB, based on rounded displayed metadata), exceeding the 5 GB requirement. The metadata check also returned no failures for the auxiliary files. This checks remote metadata, not the integrity of the downloaded files.
 
 ### 3.2 Download Selected Monthly Datasets — Cell 2
 
@@ -40,11 +40,15 @@ The original verification returned 24/24 available files, no failures and **11.6
 | July 2024 | 468.44 |
 | **Total** | **1,907.33** |
 
-The selection covers two years and two seasons while limiting local downloads. It is a deliberate development subset, not a random selection of months.
+The selection spans two seasons and includes auxiliary 2024 data for testing across year boundaries and schema variations. It is a deliberate development subset, not a statistically representative sample of the 2023 benchmark.
 
 `download_if_missing()` downloads the four trip files and the geographic lookup when needed. Existing trip files are reused if their size matches the metadata; an existing non-empty lookup is reused. Downloads stream to a temporary `.part` file with a 1 MiB buffer and a 120-second timeout. The final filename is assigned after checking the expected size when available; failed downloads are cleaned up. The notebook no longer depends on notebook 01 to obtain the lookup.
 
-### 3.3 Schema Consistency Check — Cell 3
+### 3.3 Source Download and Required Schema Validation — Cells 3–4
+
+The notebook downloads the source inventory using `download_if_missing()` and checks each local file against its advertised byte size. The full benchmark uses the 12 files for 2023. The schema check verifies the presence and compatible types of the five required trip columns in each file: the pickup and dropoff timestamps are `timestamp_ntz`, the location IDs are `int` or `bigint`, and `trip_time` is `bigint` in the observed files. All 12 benchmark files passed these checks; January 2023 has `bigint` location IDs, while the other 11 months have `int` IDs. The check is restricted to the required columns, not equality of all 24 fields.
+
+### 3.4 Schema Consistency Check — Cell 5
 
 Spark reads each month separately and compares `dict(df.dtypes)` against January 2024. All four files contain 24 columns, but two fields differ:
 
@@ -56,13 +60,13 @@ Spark reads each month separately and compares `dict(df.dtypes)` against January
 
 The check covers column names and data types, not column order, nullability or all schema metadata. Reading incompatible Parquet files together may fail before a cast can be applied.
 
-### 3.4 Schema Normalization — Cell 4
+### 3.5 Schema Normalization — Cell 6
 
 Both geographic identifiers are cast to `long` (`bigint`), preserving integer values without narrowing the January 2023 fields. The normalized DataFrames are stored by filename in `normalized_datasets`; an assertion checks equality of their name/type mappings in `normalized_schemas`.
 
-These transformations are lazy and do not rewrite the raw files. The remaining 20 source schemas must still be checked before processing the full dataset on AWS.
+These transformations are lazy and do not rewrite the raw files. The Scala reader uses the same geographic ID normalization for each of the 12 benchmark files before union.
 
-### 3.5 Reproducible Dataset Sampling — Cell 5
+### 3.6 Reproducible Dataset Sampling — Cell 7
 
 The sample uses all 24 columns, with normalized location IDs, and the same sampling configuration for each selected month:
 
@@ -79,7 +83,7 @@ If the trip sample already exists and contains Parquet files, generation is skip
 
 The revised execution reported `Existing trip sample found. Skipping generation.` and `Sample is ready.` An interrupted generation may leave a partial directory: if validation fails, move or remove the incomplete trip sample before regenerating it. File presence or `_SUCCESS` alone is not proof of completeness.
 
-### 3.6 Sample Validation — Cell 6
+### 3.7 Sample Validation — Cell 8
 
 The cell reads the sample, checks its size including the lookup and auxiliary files, compares its column name/type mapping with the normalized schema and groups records by pickup year and month. The total trip count is derived from these grouped counts. Assertions require a non-empty sample, the expected four months, matching types and at most 10,000,000 bytes.
 
@@ -106,7 +110,7 @@ The lookup is checked for 265 records, non-null and unique IDs, and byte-for-byt
 
 The sample occupies approximately 67.7% of the permitted size. Its counts and dimensions match the original sample, and the revised cell reports `Sample validation completed successfully.` These checks support reuse but are not a record-by-record checksum of the trip data.
 
-### 3.7 Stop Spark Session — Cell 7
+### 3.8 Stop Spark Session — Cell 9
 
 `spark.stop()` releases Spark resources after validation.
 
@@ -116,4 +120,4 @@ The original union-and-write approach with forced `coalesce(1)` encountered Py4J
 
 ## 5. Conclusions
 
-The dataset and sample satisfy the respective size requirements. The existing 153,410-trip sample has been reused and successfully validated, making it suitable for local development of both job versions. It is not representative of every month in 2023–2024. Full-dataset schema compatibility and exact baseline/optimized result equivalence remain separate checks.
+The dataset and sample satisfy the respective size requirements. The existing 153,410-trip sample has been reused and successfully validated, making it suitable for local development of both job versions. It is not statistically representative of the 2023 benchmark. The required-column schema checks passed for all 12 benchmark files; exact baseline/optimized result equivalence on the full benchmark remains a separate check.

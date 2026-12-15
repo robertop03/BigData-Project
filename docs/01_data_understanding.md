@@ -8,7 +8,7 @@
 
 This notebook examines the structure, size and quality of NYC TLC HVFHV data, identifying the information needed to study trip flows and origin–destination travel durations. These checks support the cleaning rules used by the baseline and optimized jobs.
 
-The exploration covers January 2024; its findings cannot automatically be generalized to the entire 2023–2024 period. Sampling for job development is described in the [next phase](02_sample_preparation.md), in accordance with the 10 MB limit in the [exam project instructions](../readmes/project.md).
+The exploration covers January 2024 as a development and data-quality check, separate from the full January–December 2023 benchmark. Its numerical findings cannot automatically be generalized to the 2023 benchmark dataset. Sampling for job development is described in the [next phase](02_sample_preparation.md), in accordance with the 10 MB limit in the [exam project instructions](../readmes/project.md).
 
 ## 2. Data sources and execution environment
 
