@@ -77,6 +77,7 @@ object MobilityApp {
       .getOrCreate()
 
     val sc = spark.sparkContext
+    val validate = sc.getConf.getBoolean("spark.mobility.validate", true)
 
     sc.setLogLevel("WARN")
 
@@ -86,6 +87,7 @@ object MobilityApp {
       println(s"Spark version: ${spark.version}")
       println(s"Spark master: ${sc.master}")
       println(s"Default parallelism: ${sc.defaultParallelism}")
+      println(s"Validation enabled: $validate")
 
       // Load datasets
       val trips = DataPreparation.loadTrips(spark, tripsPaths)
@@ -106,24 +108,31 @@ object MobilityApp {
         validTrips.persist(StorageLevel.MEMORY_AND_DISK)
       }
 
-      // Validate trip preparation
-      val totalCount = trips.count()
-      val validCount = validTrips.count()
+      // Evaluate trip counts only when validation is enabled
+      lazy val totalCount = trips.count()
+      lazy val validCount = validTrips.count()
 
-      require(validCount > 0 && validCount <= totalCount)
+      if (validate) {
+        require(validCount > 0 && validCount <= totalCount)
 
-      println("\n--- DATA PREPARATION SUMMARY ---")
-      println(s"Original trips: $totalCount")
-      println(s"Valid trips: $validCount")
-      println(s"Removed trips: ${totalCount - validCount}")
+        println(s"Original trips: $totalCount")
+        println(s"Valid trips: $validCount")
+        println(s"Removed trips: ${totalCount - validCount}")
+      }
+
       println(s"Unique geographic IDs: ${validZoneIds.size}")
       println(s"Input partitions: ${trips.getNumPartitions}")
 
       // Execute the selected job
       if (mode == "baseline") {
         val results = BaselineJob.run(validTrips, zones)
-        validateResults(results, validTrips, validCount, mode)
+
+        if (validate) {
+          validateResults(results, validTrips, validCount, mode)
+        }
+
         ResultExporter.exportResults(spark, results, outputRoot, mode)
+
       } else {
         // Configure optimized partitions
         val numPartitions = sc.getConf.getInt(
@@ -145,7 +154,9 @@ object MobilityApp {
           numPartitions
         )
 
-        validateResults(results, validTrips, validCount, mode)
+        if (validate) {
+          validateResults(results, validTrips, validCount, mode)
+        }
 
         ResultExporter.exportResults(spark, results, outputRoot, mode)
 
