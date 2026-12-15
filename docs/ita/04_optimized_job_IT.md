@@ -116,4 +116,8 @@ La lineage dell'optimized mostra entrambi gli RDD interamente in cache al moment
 
 I controlli aggregati coincidono con quelli del baseline. Il confronto indipendente dei tre dataset esportati il 15 dicembre conferma l'equivalenza esatta, indipendentemente dall'ordine dei record e dal numero di file; si veda [Results Validation](05_results_validation_IT.md).
 
-La valutazione prestazionale finale utilizzerà entrambe le implementazioni Scala su AWS, input e risorse comparabili e le Spark history. Tempo di esecuzione, shuffle read/write, distribuzione dei task, spill e costi della persistenza devono essere misurati prima di dichiarare uno speedup. La lineage locale del sample dimostra miglioramenti strutturali, non le prestazioni sul dataset completo.
+### Deployment Scala
+
+Il notebook PySpark locale usa `MEMORY_AND_DISK` per entrambi gli RDD persistiti. Il benchmark Scala definitivo usa `MEMORY_AND_DISK_SER` per `validTrips` in `MobilityApp.scala` e mantiene `MEMORY_AND_DISK` per `zoneMobility` in `OptimizedJob.scala`. Le operazioni per chiave dell’optimized usano `spark.mobility.partitions` (192 nel benchmark full). Entrambe le applicazioni full disattivano le action diagnostiche aggiuntive tramite `spark.mobility.validate=false`; i controlli del lookup geografico restano attivi. L’optimized libera gli RDD persistiti e il broadcast dopo l’export.
+
+I tentativi esplorativi full su `m4.large` sono falliti per esaurimento dell’heap, anche con la cache serializzata. Le due versioni sono poi terminate sullo stesso cluster `m4.xlarge`, con due executor da 8 GiB di heap ciascuno. Questo è il benchmark da confrontare; i tentativi precedenti non costituiscono un confronto a parità di hardware. L’uguaglianza degli output full e gli effetti prestazionali misurati restano da verificare. La lineage locale dimostra miglioramenti strutturali, non uno speedup sul dataset completo.

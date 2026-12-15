@@ -46,7 +46,7 @@ The selection spans two seasons and includes auxiliary 2024 data for testing acr
 
 ### 3.3 Source Download and Required Schema Validation — Cells 3–4
 
-The notebook downloads the source inventory using `download_if_missing()` and checks each local file against its advertised byte size. The full benchmark uses the 12 files for 2023. The schema check verifies the presence and compatible types of the five required trip columns in each file: the pickup and dropoff timestamps are `timestamp_ntz`, the location IDs are `int` or `bigint`, and `trip_time` is `bigint` in the observed files. All 12 benchmark files passed these checks; January 2023 has `bigint` location IDs, while the other 11 months have `int` IDs. The check is restricted to the required columns, not equality of all 24 fields.
+The notebook downloads the 12 files in `full_dataset_files` using `download_if_missing()` and checks each local file against its advertised byte size. The auxiliary January and July 2024 files are handled separately in cell 2. The schema check verifies the presence and compatible types of the five required trip columns in each file: the pickup and dropoff timestamps are `timestamp_ntz`, the location IDs are `int` or `bigint`, and `trip_time` is `bigint` in the observed files. All 12 benchmark files passed these checks; January 2023 has `bigint` location IDs, while the other 11 months have `int` IDs. The check is restricted to the required columns, not equality of all 24 fields.
 
 ### 3.4 Schema Consistency Check — Cell 5
 
@@ -64,7 +64,7 @@ The check covers column names and data types, not column order, nullability or a
 
 Both geographic identifiers are cast to `long` (`bigint`), preserving integer values without narrowing the January 2023 fields. The normalized DataFrames are stored by filename in `normalized_datasets`; an assertion checks equality of their name/type mappings in `normalized_schemas`.
 
-These transformations are lazy and do not rewrite the raw files. The Scala reader uses the same geographic ID normalization for each of the 12 benchmark files before union.
+These transformations are lazy and do not rewrite the raw files. The Scala reader projects the five analytical fields and casts both geographic IDs and `trip_time` to `long` for each of the 12 benchmark files before `unionByName()`.
 
 ### 3.6 Reproducible Dataset Sampling — Cell 7
 
@@ -116,7 +116,7 @@ The sample occupies approximately 67.7% of the permitted size. Its counts and di
 
 ## 4. Local execution considerations
 
-The original union-and-write approach with forced `coalesce(1)` encountered Py4J connection errors under substantial local memory pressure. Successful sample generation used `local[1]`, a Parquet vectorized reader batch size of 1024 rows, separate monthly writes and no forced coalescing. These settings address local preparation constraints, not AWS benchmark tuning.
+The original union-and-write approach with forced `coalesce(1)` encountered Py4J connection errors under substantial local memory pressure. Successful sample generation used `local[1]`, a Parquet vectorized reader batch size of 1024 rows, separate monthly writes and no forced coalescing. The current preparation notebook initializes the sample session with `local[2]` and the same 1024-row reader batch size. These settings address local preparation constraints, not AWS benchmark tuning.
 
 ## 5. Conclusions
 

@@ -46,7 +46,7 @@ La selezione copre due stagioni e include dati ausiliari del 2024 per verificare
 
 ### 3.3 Download delle sorgenti e validazione degli schemi richiesti — Celle 3–4
 
-Il notebook scarica i file sorgente con `download_if_missing()` e verifica che la dimensione locale coincida con quella dichiarata in byte. Il benchmark completo utilizza i 12 file del 2023. La verifica degli schemi controlla la presenza e i tipi compatibili delle cinque colonne richieste: i timestamp di partenza e arrivo sono `timestamp_ntz`, gli ID geografici sono `int` o `bigint` e `trip_time` è `bigint` nei file osservati. Tutti i 12 file del benchmark superano i controlli; gennaio 2023 presenta ID geografici `bigint`, mentre gli altri 11 mesi presentano ID `int`. La verifica riguarda le colonne richieste, non l'uguaglianza di tutti i 24 campi.
+Il notebook scarica i 12 file di `full_dataset_files` con `download_if_missing()` e verifica che la dimensione locale coincida con quella dichiarata in byte. I file ausiliari di gennaio e luglio 2024 sono gestiti separatamente nella cella 2. La verifica degli schemi controlla la presenza e i tipi compatibili delle cinque colonne richieste: i timestamp di partenza e arrivo sono `timestamp_ntz`, gli ID geografici sono `int` o `bigint` e `trip_time` è `bigint` nei file osservati. Tutti i 12 file del benchmark superano i controlli; gennaio 2023 presenta ID geografici `bigint`, mentre gli altri 11 mesi presentano ID `int`. La verifica riguarda le colonne richieste, non l'uguaglianza di tutti i 24 campi.
 
 ### 3.4 Schema Consistency Check — Cella 5
 
@@ -64,7 +64,7 @@ Il controllo riguarda nomi e tipi delle colonne, non l'ordine, la nullability o 
 
 Entrambi gli identificativi geografici vengono convertiti in `long` (`bigint`), preservando i valori interi senza restringere il tipo di gennaio 2023. I DataFrame normalizzati sono memorizzati per nome del file in `normalized_datasets`; un'asserzione verifica l'uguaglianza delle mappature nome-tipo in `normalized_schemas`.
 
-Le trasformazioni sono lazy e non riscrivono i file originali. Il lettore Scala applica la stessa normalizzazione degli ID geografici a ciascuno dei 12 file del benchmark prima della union.
+Le trasformazioni sono lazy e non riscrivono i file originali. Il lettore Scala proietta i cinque campi analitici e converte entrambi gli ID geografici e `trip_time` a `long` per ciascuno dei 12 file del benchmark prima della `unionByName()`.
 
 ### 3.6 Reproducible Dataset Sampling — Cella 7
 
@@ -116,7 +116,7 @@ Il sample occupa circa il 67,7% del limite consentito. Conteggi e dimensioni coi
 
 ## 4. Considerazioni sull'esecuzione locale
 
-La prima soluzione, basata su union e scrittura con `coalesce(1)` forzato, ha incontrato errori di connessione Py4J in condizioni di forte pressione sulla memoria locale. La generazione riuscita ha utilizzato `local[1]`, batch di lettura vettoriale Parquet di 1024 righe, scritture mensili separate e nessun coalesce forzato. Queste impostazioni rispondono ai vincoli della preparazione locale, non al tuning del benchmark AWS.
+La prima soluzione, basata su union e scrittura con `coalesce(1)` forzato, ha incontrato errori di connessione Py4J in condizioni di forte pressione sulla memoria locale. La generazione riuscita ha utilizzato `local[1]`, batch di lettura vettoriale Parquet di 1024 righe, scritture mensili separate e nessun coalesce forzato. Il notebook attuale usa `local[2]` per la preparazione del sample e mantiene il batch size di 1024 righe. Queste impostazioni rispondono ai vincoli della preparazione locale, non al tuning del benchmark AWS.
 
 ## 5. Conclusioni
 
