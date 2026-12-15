@@ -62,9 +62,11 @@ Net flows describe completed trip records, not passenger counts, vehicle availab
 
 ## Optimization and evaluation
 
-The baseline uses straightforward `groupByKey()` aggregations and distributed joins. The optimized version will investigate partial aggregation with `reduceByKey()`, combining pickup and dropoff aggregation, compatible partitioning, broadcast geographic enrichment and selective persistence.
+The baseline uses straightforward `groupByKey()` aggregations and distributed joins. The optimized version implements partial aggregation with `reduceByKey()`, combining pickup and dropoff aggregation, compatible partitioning, broadcast geographic enrichment and selective persistence.
 
-Both versions must produce exactly the same analytical results. The three outputs will be compared by key and value, independently of record order.
+Both local jobs use `local[4]`; the optimized keyed operations use `NUM_PARTITIONS = sc.defaultParallelism * 2` (eight partitions, following Lab 102, slide 50). The baseline retains automatic partitioning. The 15 December sample runs have eight and five distinct shuffle dependencies respectively, with sixteen and eight final partitions. These are structural observations, not measured speedups.
+
+Both versions must produce exactly the same analytical results. Independent comparison of the three 15 December sample exports confirmed exact equality of all 161,883 key-value pairs, regardless of record order.
 
 Performance will be evaluated on AWS using equivalent inputs, resources and output requirements. The analysis will cover execution time, DAGs, shuffle read/write, stage and task durations, data skew and spill, where relevant. Execution histories will be retained for the exam. Mobility results will also be interpreted through charts and descriptive statistics.
 
@@ -81,6 +83,8 @@ Prerequisites: Docker and VS Code with the Dev Containers extension.
 3. Run `01_data_understanding.ipynb` to explore January 2024. Missing source files are downloaded automatically.
 4. Run `02_sample_preparation.ipynb` to check the full dataset metadata and validate or generate the sample. Required monthly files and lookup are downloaded if needed; the existing sample is reused.
 5. Run `03_baseline_job.ipynb` to execute and validate the baseline on the sample. The three JSON Lines outputs are written under `outputs/baseline/sample_<run_id>/`.
+6. Run `04_optimized_job.ipynb` to generate the optimized outputs under `outputs/optimized/sample_<run_id>/`.
+7. Run `05_results_validation.ipynb` to compare the latest output directories for both versions. Outputs are generated locally and ignored by Git; rerun both jobs after a fresh clone.
 
 The first two notebooks perform data exploration and preparation. The main analytical job runs on the small sample for local development. Each notebook should be saved with all cells executed before submission. The Scala application and AWS instructions will be completed in later phases.
 
@@ -114,6 +118,8 @@ The first two notebooks perform data exploration and preparation. The main analy
 | 01 — Data Understanding | [Notebook](src/main/python/01_data_understanding.ipynb) | [EN](docs/01_data_understanding.md) | [IT](docs/ita/01_data_understanding_IT.md) |
 | 02 — Sample Preparation | [Notebook](src/main/python/02_sample_preparation.ipynb) | [EN](docs/02_sample_preparation.md) | [IT](docs/ita/02_sample_preparation_IT.md) |
 | 03 — Baseline Job | [Notebook](src/main/python/03_baseline_job.ipynb) | [EN](docs/03_baseline_job.md) | [IT](docs/ita/03_baseline_job_IT.md) |
+| 04 — Optimized Job | [Notebook](src/main/python/04_optimized_job.ipynb) | [EN](docs/04_optimized_job.md) | [IT](docs/ita/04_optimized_job_IT.md) |
+| 05 — Results Validation | [Notebook](src/main/python/05_results_validation.ipynb) | [EN](docs/05_results_validation.md) | [IT](docs/ita/05_results_validation_IT.md) |
 
 ## Project status
 
@@ -121,7 +127,7 @@ The first two notebooks perform data exploration and preparation. The main analy
 - [x] Dataset size verification and preliminary data-quality analysis.
 - [x] Sample preparation, schema normalization and validation for the four selected months.
 - [x] Baseline RDD implementation and local sample validation.
-- [ ] Optimized RDD implementation and exact output comparison.
+- [x] Optimized RDD implementation and exact output comparison on the sample.
 - [ ] Full-dataset schema compatibility, Scala application and JAR build.
 - [ ] Upload full dataset and sample to S3; deploy and test both Scala versions on AWS.
 - [ ] Collect execution histories and evaluate performance.

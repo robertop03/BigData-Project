@@ -4,7 +4,7 @@
 **Notebook di riferimento:** [`03_baseline_job.ipynb`](../../src/main/python/03_baseline_job.ipynb)  
 **Fase precedente:** [Sample Preparation](02_sample_preparation_IT.md)  
 **Lingua:** Italiano | [English](../03_baseline_job.md)  
-**Stato:** Baseline completato e validato localmente sul sample (11 dicembre 2026).
+**Stato:** Baseline completato e validato localmente sul sample (15 dicembre 2026).
 
 ## 1. Obiettivi e ambito
 
@@ -23,8 +23,8 @@ Il sample contiene 153.410 corse di gennaio e luglio 2023 e 2024 (6,77 MB comple
 
 ### 3.1 Parte 1 — Setup and Data Preparation (celle 1–4)
 
-- **Cella 1:** inizializza `SparkSession` e `SparkContext` con `local[2]` (due thread locali per i task, non due worker del cluster).
-- **Cella 2:** legge il Parquet e seleziona cinque attributi prima della conversione in `trips_rdd`: `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`. L'attributo inutilizzato `trip_miles` è stato rimosso. Il conteggio viene salvato in `total_trips` e riutilizzato nella cella 4. Risultato: 153.410 record e due partizioni di input.
+- **Cella 1:** inizializza `SparkSession` e `SparkContext` con `local[4]` (quattro thread locali per i task, non quattro worker del cluster).
+- **Cella 2:** legge il Parquet e seleziona cinque attributi prima della conversione in `trips_rdd`: `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`. L'attributo inutilizzato `trip_miles` è stato rimosso. Il conteggio viene salvato in `total_trips` e riutilizzato nella cella 4. Risultato: 153.410 record e quattro partizioni di input.
 - **Cella 3:** legge il CSV con `sc.textFile()` e `mapPartitions()` usando `csv.reader`. `zones_rdd` contiene `(LocationID, (Borough, Zone, ServiceZone))`. I 265 ID vengono raccolti in una lista e in un set; un'assert verifica l'univocità prima dei join. Non serve un `distinct()` distribuito per questo controllo.
 - **Cella 4:** applica `filter(is_valid_trip)` con le regole del Data Understanding: timestamp e durata non nulli, durata positiva, arrivo non precedente alla partenza, entrambi gli ID nel lookup. Un'assert richiede un sottoinsieme valido non vuoto. Tutte le 153.410 corse del sample superano il filtro; zero rimosse. Distanza, duplicati, limite superiore della durata e corrispondenza esatta fra durata e timestamp non sono criteri di esclusione.
 
@@ -119,7 +119,7 @@ Esempio dall'output: gennaio 2023, ora 23, Manhattan → Manhattan: 484 corse, 3
 
 Tutte le assert sono superate. Le categorie osservate sono i cinque borough di NYC, EWR (Newark Airport, ID 1) e N/A (Outside of NYC, ID 265). L'ID 264 è denominato Unknown nel lookup e non compare tra le categorie finali osservate. Le categorie speciali rimangono incluse ma vanno distinte nell'analisi.
 
-**Cella 15:** `json.dumps()` e `saveAsTextFile()` esportano JSON Lines senza raccogliere tutto l'RDD sul driver. Ciascun export è identificato da un job group, poi azzerato tramite `setLocalProperty()`. L'ultimo output salvato conferma il completamento degli export in `outputs/baseline/sample_20261211_154420_222283/`:
+**Cella 15:** `json.dumps()` e `saveAsTextFile()` esportano JSON Lines senza raccogliere tutto l'RDD sul driver. Ciascun export è identificato da un job group, poi azzerato tramite `setLocalProperty()`. L'ultimo output salvato conferma il completamento degli export in `outputs/baseline/sample_20261215_102811_265080/`:
 
 | Output | Record attesi dagli RDD validati |
 |---|---:|
@@ -131,23 +131,23 @@ Tutte le assert sono superate. Le categorie osservate sono i cinque borough di N
 
 | ID ShuffledRDD | Operazione | Cella |
 |---:|---|---:|
-| 28 | Aggregazione partenze | 5 |
-| 33 | Aggregazione arrivi | 6 |
-| 47 | Aggregazione OD | 9 |
-| 59 | Join mobilità origine | 11 |
-| 66 | Join mobilità destinazione | 11 |
-| 75 | Join geografico origine | 12 |
-| 82 | Join geografico destinazione | 12 |
-| 87 | Aggregazione finale | 13 |
+| 18 | Aggregazione partenze | 5 |
+| 23 | Aggregazione arrivi | 6 |
+| 33 | Aggregazione OD | 9 |
+| 45 | Join mobilità origine | 11 |
+| 52 | Join mobilità destinazione | 11 |
+| 61 | Join geografico origine | 12 |
+| 68 | Join geografico destinazione | 12 |
+| 73 | Aggregazione finale | 13 |
 
-Il `fullOuterJoin()` non introduce un ulteriore shuffle in questa esecuzione (`PartitionerAwareUnionRDD[42]`), coerentemente con partitioner compatibili (Lab 102, slide 58–61). Input, mobility e route statistics hanno due partizioni; enriched e final RDD ne hanno dieci. L'Application ID è `local-1797002666125`; la UI usa la porta 4041 perché la 4040 non era disponibile. Gli ID sono specifici dell'esecuzione e la lineage finale non include action diagnostiche estranee.
+Il `fullOuterJoin()` non introduce un ulteriore shuffle in questa esecuzione (`PartitionerAwareUnionRDD[28]`), coerentemente con partitioner compatibili (Lab 102, slide 58–61). Input, mobility e route statistics hanno quattro partizioni; integrated routes ne ha dodici (dalla lineage), enriched e final RDD ne hanno sedici. L'Application ID è `local-1797330465699`; la Spark UI era disponibile su `http://localhost:4040`. Gli ID sono specifici dell'esecuzione e la lineage finale non include action diagnostiche estranee.
 
-**Cella 17:** `spark.stop()` è terminato con successo. Tutte le 17 celle di codice hanno contatore di esecuzione e output salvati, senza output di errore. I contatori presentano dei salti: questo non dimostra un nuovo Run All sequenziale.
+**Cella 17:** `spark.stop()` è terminato con successo. Tutte le 17 celle di codice hanno contatori consecutivi (1–17) e output salvati, senza output di errore.
 
 ## 4. Considerazioni tecniche e prossimi passi
 
-La pipeline conserva quattro aggregazioni con `groupByKey()` e quattro join distribuiti che causano shuffle. Il baseline non usa persistenza o broadcast espliciti. Le ottimizzazioni candidate comprendono aggregazione parziale, unificazione dei flussi di partenza/arrivo, partitioner compatibili, broadcast del piccolo lookup e persistenza selettiva (Lab 101–102). Strategia definitiva ed effetti restano da verificare.
+La pipeline conserva quattro aggregazioni con `groupByKey()` e quattro join distribuiti che causano shuffle. Il baseline non usa persistenza o broadcast espliciti. Le ottimizzazioni candidate comprendono aggregazione parziale, unificazione dei flussi di partenza/arrivo, partitioner compatibili, broadcast del piccolo lookup e persistenza selettiva (Lab 101–102). La strategia implementata e gli effetti strutturali sono descritti in [Optimized Job](04_optimized_job_IT.md); gli effetti prestazionali restano da misurare.
 
-La revisione riduce le action diagnostiche senza cambiare l'elaborazione analitica. La validazione conferma totali e limiti, non l'uguaglianza esatta di ogni chiave e valore. Occorrerà confrontare tutti e tre gli export con optimized, indipendentemente dall'ordine. I percorsi di export attuali sono confermati dal notebook; i nuovi file non sono stati riletti indipendentemente in questa revisione.
+La revisione riduce le action diagnostiche senza cambiare l'elaborazione analitica. La validazione interna conferma totali e limiti. Il confronto indipendente dei tre export del 15 dicembre conferma anche l'uguaglianza esatta di tutte le 161.883 coppie chiave-valore rispetto all'optimized; si veda [Results Validation](05_results_validation_IT.md).
 
 Le otto dipendenze nella lineage non sono misure di prestazione. Il confronto finale richiede entrambe le versioni Scala su AWS con input, risorse e output comparabili, utilizzando le cronologie e le metriche di stage/task (incluse shuffle read/write e spill). La precedente schermata della Spark UI locale non è la cronologia della nuova esecuzione. Compatibilità del dataset completo e analisi della mobilità rimangono fasi successive.

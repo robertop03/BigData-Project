@@ -4,7 +4,7 @@
 **Companion notebook:** [`03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
 **Previous phase:** [Sample Preparation](02_sample_preparation.md)  
 **Language:** English | [Italiano](ita/03_baseline_job_IT.md)  
-**Status:** Baseline completed and validated locally on the sample (11 December 2026).
+**Status:** Baseline completed and validated locally on the sample (15 December 2026).
 
 ## 1. Purpose and scope
 
@@ -23,8 +23,8 @@ The sample contains 153,410 trips from January and July of 2023 and 2024 (6.77 M
 
 ### 3.1 Part 1 — Setup and Data Preparation (cells 1–4)
 
-- **Cell 1:** initializes `SparkSession` and `SparkContext` with `local[2]` (two local task threads, not two cluster workers).
-- **Cell 2:** reads Parquet and projects five attributes before converting to `trips_rdd`: `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`. The unused `trip_miles` has been removed. The count is stored in `total_trips` and reused in cell 4. Result: 153,410 records and two input partitions.
+- **Cell 1:** initializes `SparkSession` and `SparkContext` with `local[4]` (four local task threads, not four cluster workers).
+- **Cell 2:** reads Parquet and projects five attributes before converting to `trips_rdd`: `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`. The unused `trip_miles` has been removed. The count is stored in `total_trips` and reused in cell 4. Result: 153,410 records and four input partitions.
 - **Cell 3:** reads the CSV with `sc.textFile()` and `mapPartitions()` using `csv.reader`. `zones_rdd` contains `(LocationID, (Borough, Zone, ServiceZone))`. The 265 IDs are collected into a list and a set; an assertion verifies uniqueness before the joins. No distributed `distinct()` is needed for this check.
 - **Cell 4:** applies `filter(is_valid_trip)` using the same cleaning rules as Data Understanding: non-null timestamps and duration, positive duration, dropoff not before pickup, both IDs in the lookup. An assertion requires a non-empty valid subset. All 153,410 sampled trips pass; zero are removed. Distance, duplicates, maximum duration and exact timestamp-duration agreement are not filtering criteria.
 
@@ -119,7 +119,7 @@ Example from the output: January 2023, hour 23, Manhattan → Manhattan: 484 tri
 
 All assertions passed. The observed categories are the five NYC boroughs, EWR (Newark Airport, ID 1) and N/A (Outside of NYC, ID 265). ID 264 is labeled Unknown in the lookup and is not among the observed final categories. Special categories remain included but should be distinguished in the analysis.
 
-**Cell 15:** `json.dumps()` and `saveAsTextFile()` export JSON Lines without collecting the full RDD on the driver. Each export is labeled with a job group, cleared afterwards through `setLocalProperty()`. The latest saved output confirms successful exports to `outputs/baseline/sample_20261211_154420_222283/`:
+**Cell 15:** `json.dumps()` and `saveAsTextFile()` export JSON Lines without collecting the full RDD on the driver. Each export is labeled with a job group, cleared afterwards through `setLocalProperty()`. The latest saved output confirms successful exports to `outputs/baseline/sample_20261215_102811_265080/`:
 
 | Output | Expected records from validated RDDs |
 |---|---:|
@@ -131,23 +131,23 @@ All assertions passed. The observed categories are the five NYC boroughs, EWR (N
 
 | ShuffledRDD ID | Operation | Cell |
 |---:|---|---:|
-| 28 | Pickup aggregation | 5 |
-| 33 | Dropoff aggregation | 6 |
-| 47 | OD aggregation | 9 |
-| 59 | Origin mobility join | 11 |
-| 66 | Destination mobility join | 11 |
-| 75 | Origin geographic join | 12 |
-| 82 | Destination geographic join | 12 |
-| 87 | Final aggregation | 13 |
+| 18 | Pickup aggregation | 5 |
+| 23 | Dropoff aggregation | 6 |
+| 33 | OD aggregation | 9 |
+| 45 | Origin mobility join | 11 |
+| 52 | Destination mobility join | 11 |
+| 61 | Origin geographic join | 12 |
+| 68 | Destination geographic join | 12 |
+| 73 | Final aggregation | 13 |
 
-The `fullOuterJoin()` introduces no additional shuffle in this run (`PartitionerAwareUnionRDD[42]`), consistent with compatible partitioners (Lab 102, slides 58–61). Input, mobility and route statistics have two partitions; enriched and final RDDs have ten. The application ID is `local-1797002666125`; the UI used port 4041 because 4040 was unavailable. IDs are run-specific, and the final lineage excludes unrelated diagnostic actions.
+The `fullOuterJoin()` introduces no additional shuffle in this run (`PartitionerAwareUnionRDD[28]`), consistent with compatible partitioners (Lab 102, slides 58–61). Input, mobility and route statistics have four partitions; integrated routes have twelve (from the lineage), and enriched and final RDDs have sixteen. The application ID is `local-1797330465699`; Spark UI was available at `http://localhost:4040`. IDs are run-specific, and the final lineage excludes unrelated diagnostic actions.
 
-**Cell 17:** `spark.stop()` completed successfully. All 17 code cells have saved execution counts and outputs, with no error output. The counts have gaps; this does not demonstrate a fresh sequential Run All.
+**Cell 17:** `spark.stop()` completed successfully. All 17 code cells have consecutive execution counts (1–17) and saved outputs, with no error output.
 
 ## 4. Technical considerations and next steps
 
-The pipeline retains four `groupByKey()` aggregations and four distributed joins that cause shuffles. There is no explicit persistence or broadcast in the baseline. Candidate optimizations include partial aggregation, combining pickup/dropoff aggregation, compatible partitioners, broadcasting the small geographic lookup and selective persistence (Labs 101–102). The exact optimized strategy and its effects remain to be tested.
+The pipeline retains four `groupByKey()` aggregations and four distributed joins that cause shuffles. There is no explicit persistence or broadcast in the baseline. Candidate optimizations include partial aggregation, combining pickup/dropoff aggregation, compatible partitioners, broadcasting the small geographic lookup and selective persistence (Labs 101–102). The implemented strategy and structural effects are described in [Optimized Job](04_optimized_job.md); performance effects remain to be measured.
 
-The revised notebook reduces diagnostic actions without changing the analytical computation. Validation confirms totals and bounds, not exact equality of every key and value. Compare all three exports against the optimized version, ignoring output order. The current export paths are confirmed by the notebook; the new files themselves have not been independently reread here.
+The revised notebook reduces diagnostic actions without changing the analytical computation. Internal validation confirms totals and bounds. An independent comparison of the three 15 December exports also confirms exact equality of all 161,883 key-value pairs against the optimized version; see [Results Validation](05_results_validation.md).
 
 The eight lineage dependencies are not timing measurements. The final performance comparison requires both Scala versions on AWS with equivalent inputs, resources and outputs, using execution histories and stage/task metrics (including shuffle read/write and spill). The old local Spark UI snapshot is not the history of this revised run. Full-dataset compatibility and mobility analysis remain subsequent phases.

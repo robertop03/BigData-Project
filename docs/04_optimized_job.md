@@ -4,7 +4,7 @@
 **Companion notebook:** [`04_optimized_job.ipynb`](../src/main/python/04_optimized_job.ipynb)  
 **Previous phase:** [Baseline Job](03_baseline_job.md)  
 **Language:** English | [Italiano](ita/04_optimized_job_IT.md)  
-**Status:** Implemented; local aggregate validation passed on the sample (14 December 2026). Exact output equivalence and performance evaluation remain pending.
+**Status:** Implemented; local aggregate validation and exact sample output equivalence confirmed (15 December 2026). Performance evaluation remains pending.
 
 ## 1. Purpose and scope
 
@@ -14,7 +14,7 @@ This document focuses on implementation differences. Indicator definitions, inpu
 
 ## 2. Inputs and environment
 
-Both jobs use the same 153,410-trip sample (January and July 2023/2024, 6.77 MB including lookup and auxiliary files), the 265-record geographic lookup and five trip attributes. The local Dev Container runs Spark 4.2.0 with `local[2]`. `NUM_PARTITIONS = 2` explicitly configures the optimized keyed operations; this is a local development choice, not a proven optimal cluster configuration.
+Both jobs use the same 153,410-trip sample (January and July 2023/2024, 6.77 MB including lookup and auxiliary files), the 265-record geographic lookup and five trip attributes. The local Dev Container runs Spark 4.2.0 with `local[4]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configures eight partitions for optimized keyed operations (two per execution thread), following the rule of thumb in Lab 102, slide 50. This is an initial development configuration, not an experimentally proven optimum.
 
 ## 3. Implementation and results
 
@@ -57,7 +57,7 @@ Cell 10 retains the explicit baseline checks. Both duration totals equal 174,940
 
 ### 3.4 Part 4 — Mobility Indicators Integration (cells 11–13)
 
-**Cell 11 — Controlled partitioning.** Two distributed joins still attach origin and destination mobility indicators. Both specify `numPartitions=NUM_PARTITIONS`; the output has two partitions instead of six. `mapValues()` preserves the flow partitioner, but route re-keying with `map()` does not preserve the previous partitioner. The observed lineage contains two join shuffles; equal partition counts alone do not eliminate redistribution (Lab 102, slides 57–63). The larger mobility RDD is not collected for broadcasting.
+**Cell 11 — Controlled partitioning.** Two distributed joins still attach origin and destination mobility indicators. Both specify `numPartitions=NUM_PARTITIONS`; the output has eight partitions rather than the baseline's twelve. `mapValues()` preserves the flow partitioner, but route re-keying with `map()` does not preserve the previous partitioner. The observed lineage contains two join shuffles; equal partition counts alone do not eliminate redistribution (Lab 102, slides 57–63). The larger mobility RDD is not collected for broadcasting.
 
 **Cell 12 — Broadcast geographic enrichment.** `zones_rdd.collectAsMap()` gathers only the 265 unique lookup records. `sc.broadcast()` distributes this read-only dictionary, and `enrich_route()` retrieves both endpoint descriptions locally through `.value`. This replaces two distributed joins with a single `map()` transformation, removing two shuffle dependencies while preserving the nested output structure. All retained endpoint IDs belong to the lookup, so direct dictionary access is appropriate. Broadcast still entails data distribution, but no route shuffle (Lab 102, slides 81–82).
 
@@ -76,11 +76,11 @@ Cell 10 retains the explicit baseline checks. Both duration totals equal 174,940
 
 The same seven geographic categories occur, including EWR and N/A.
 
-**Cell 15:** distributed JSON Lines exports retain the baseline format: `zone_mobility` (22,727 expected records), `enriched_routes` (136,621) and `final_mobility` (2,535). The intended output location is `outputs/optimized/sample_<run_id>/`, with `optimized_export_` job groups. In the inspected notebook, all exports succeeded but used the old baseline path `outputs/baseline/sample_20261214_123136_427009/` and baseline job-group labels. Keep that run separate from the genuine baseline (`sample_20261214_122952_715525`). The corrected export configuration must be confirmed in the final saved notebook. Exported JSON records have not yet been independently compared.
+**Cell 15:** distributed JSON Lines exports retain the baseline format: `zone_mobility` (22,727 records), `enriched_routes` (136,621) and `final_mobility` (2,535). The saved output confirms the path `outputs/optimized/sample_20261215_103059_151634/`, and the code uses `optimized_export_` job groups. The corresponding baseline run is `outputs/baseline/sample_20261215_102811_265080/`. An independent comparison of the exported files confirmed exact equivalence.
 
 **Cell 16:** prints the full lineage and partition summary; see Section 4.
 
-**Cell 17:** `unpersist()` releases the two persisted RDDs, `zones_broadcast.destroy()` releases the broadcast, and `spark.stop()` terminates the application. The saved output confirms successful cleanup and shutdown. All 17 code cells have consecutive execution counts (18–34) and no error outputs in the inspected notebook.
+**Cell 17:** `unpersist()` releases the two persisted RDDs, `zones_broadcast.destroy()` releases the broadcast, and `spark.stop()` terminates the application. The saved output confirms successful cleanup and shutdown. All 17 code cells have consecutive execution counts (1–17) and no error outputs in the inspected notebook.
 
 ## 4. Observed execution structure
 
@@ -97,21 +97,23 @@ The latest inspected local baseline and optimized lineages contain the following
 | Final aggregation | 73 | 54 |
 | **Total** | **8** | **5** |
 
-The observed reduction is **37.5%** in distinct shuffle dependencies of the final lineage, not in elapsed time or bytes shuffled. IDs are run-specific. The optimized application ID is `local-1797251483384`; Spark UI was available at `http://localhost:4040` during the run.
+The observed reduction is **37.5%** in distinct shuffle dependencies of the final lineage, not in elapsed time or bytes shuffled. IDs are run-specific. The optimized application ID is `local-1797330639595`; Spark UI was available at `http://localhost:4040` during the run.
 
 | RDD | Baseline partitions | Optimized partitions |
 |---|---:|---:|
-| Input / mobility / OD | 2 | 2 |
-| Integrated routes | 6 | 2 |
-| Enriched routes | 10 | 2 |
-| Final mobility | 10 | 2 |
+| Input | 4 | 4 |
+| Mobility imbalance | 4 | 8 |
+| Route statistics | 4 | 8 |
+| Integrated routes | 12 | 8 |
+| Enriched routes | 16 | 8 |
+| Final mobility | 16 | 8 |
 
-The joins still have intermediate four-partition unions in the optimized lineage; their outputs have two partitions. Fewer partitions are not inherently faster. Parallelism and task sizes must be assessed on AWS.
+The joins still have intermediate sixteen-partition unions in the optimized lineage; their outputs have eight partitions. Fewer partitions are not inherently faster. Parallelism and task sizes must be assessed on AWS.
 
-The optimized lineage shows both persisted RDDs fully cached at inspection time: `valid_trips_rdd` (2.9 MiB) and `mobility_imbalance_rdd` (181.8 KiB), two cached partitions each, with zero disk storage. This measures cached blocks, not total application memory or shuffle spill.
+The optimized lineage shows both persisted RDDs fully cached at inspection time: `valid_trips_rdd` (2.9 MiB) and `mobility_imbalance_rdd` (192.2 KiB), four and eight cached partitions respectively, with zero disk storage. This measures cached blocks, not total application memory or shuffle spill.
 
 ## 5. Next steps
 
-Aggregate checks agree with the baseline, but exact equivalence requires comparing all three exported key-value datasets, detecting missing or duplicate keys and unequal values independently of record order and file count. The planned Results Validation notebook will perform this check.
+Aggregate checks agree with the baseline. An independent comparison of the three 15 December exports confirms exact equivalence, independently of record order and file count; see [Results Validation](05_results_validation.md).
 
 The final performance evaluation will use both Scala implementations on AWS, comparable inputs and resources, and Spark histories. Execution time, shuffle read/write, task distributions, spill and persistence costs must be measured before claiming a speedup. Local sample lineage establishes structural improvements, not full-dataset performance.
