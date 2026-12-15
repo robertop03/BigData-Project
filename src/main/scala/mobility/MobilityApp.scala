@@ -57,12 +57,16 @@ object MobilityApp {
 
   // Application entry point
   def main(args: Array[String]): Unit = {
-    require(args.length >= 3, "Expected mode, zones path and trip paths")
+    require(
+      args.length >= 4,
+      "Expected mode, output path, zones path and trip paths"
+    )
 
     // Read input arguments
     val mode = args(0)
-    val zonesPath = args(1)
-    val tripsPaths = args.drop(2).toSeq
+    val outputRoot = args(1)
+    val zonesPath = args(2)
+    val tripsPaths = args.drop(3).toSeq
 
     require(mode == "baseline" || mode == "optimized", "Invalid job mode")
 
@@ -119,6 +123,7 @@ object MobilityApp {
       if (mode == "baseline") {
         val results = BaselineJob.run(validTrips, zones)
         validateResults(results, validTrips, validCount, mode)
+        ResultExporter.exportResults(spark, results, outputRoot, mode)
       } else {
         // Configure optimized partitions
         val numPartitions = sc.getConf.getInt(
@@ -141,6 +146,8 @@ object MobilityApp {
         )
 
         validateResults(results, validTrips, validCount, mode)
+
+        ResultExporter.exportResults(spark, results, outputRoot, mode)
 
         // Release persisted and broadcast resources
         results.zoneMobility.unpersist()
