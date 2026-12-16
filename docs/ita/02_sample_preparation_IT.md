@@ -22,12 +22,11 @@ Fonte: [NYC TLC Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-re
 
 ## 3. Implementation and results
 
-- **Cella 1:** richieste HTTP HEAD per verificare disponibilità e dimensione dichiarata dei 12 file (5,82 GB; nessun errore). Il controllo riguarda i metadati, non l'integrità dei contenuti.
-- **Celle 2–3:** preparano i file mensili selezionati e il lookup solo se necessario. Il sample incluso viene riutilizzato; il download completo è disabilitato di default (`DOWNLOAD_FULL_DATASET = False`). L'esecuzione salvata ha trovato due file mensili locali completi e non ha riscaricato l'anno.
-- **Cella 4:** verifica opzionale degli schemi dei file completi. Nella preparazione del benchmark i 12 file hanno superato i controlli di compatibilità delle cinque colonne richieste. Nell'esecuzione salvata del solo sample questo controllo è saltato. Gennaio 2023 ha ID geografici `bigint`, gli altri mesi `int`; i timestamp osservati sono `timestamp_ntz` e la durata `bigint`.
-- **Celle 5–6:** sessione Spark `local[1]`, batch del lettore Parquet pari a 1024; ispezione degli schemi raw e conversione degli ID geografici a `long` in caso di rigenerazione. Con il sample incluso l'ispezione dei file raw è saltata.
-- **Cella 7:** eventuale rigenerazione con campionamento mensile senza reinserimento, frazione 0,002 e seed 42, scrivendo i Parquet normalizzati in sequenza. L'esecuzione salvata riutilizza esattamente i record inclusi. Versioni Spark e layout degli input possono influenzare la rigenerazione anche a seed fisso; usare i file inclusi per riprodurre i risultati consegnati.
-- **Cella 8:** verifica sample non vuoto, mesi attesi, ID normalizzati, limite dimensionale e validità del lookup; **Cella 9:** arresto della sessione Spark.
+- **Cella 1 — Dataset Availability and Size Verification:** richieste HTTP HEAD per verificare disponibilità e dimensione dichiarata dei 12 file (5,82 GB). Il controllo riguarda i metadati, non l'integrità dei contenuti.
+- **Cella 2 — Input Preparation:** prepara i file mensili originali solo se necessario e riutilizza il lookup geografico. Con il sample incluso e `DOWNLOAD_FULL_DATASET = False`, non vengono scaricati file mensili.
+- **Cella 3 — Schema Validation and Sample Generation:** un'unica sessione Spark (`local[1]`, batch del lettore Parquet pari a 1024) gestisce schemi e campionamento. Quando si genera il sample, verifica le cinque colonne richieste, converte gli ID geografici a `long`, confronta gli schemi normalizzati e campiona separatamente gennaio e luglio senza reinserimento (frazione 0,002, seed 42). Nell'esecuzione salvata si riutilizzano i record del sample incluso senza riscriverli e senza leggere i file mensili originali. Con `DOWNLOAD_FULL_DATASET = True`, la verifica di compatibilità delle cinque colonne riguarda anche tutti i 12 file scaricati. Durante la preparazione del benchmark completo i 12 file hanno superato questi controlli: gennaio ha ID geografici `bigint`, gli altri mesi `int`; i timestamp osservati sono `timestamp_ntz` e la durata `bigint`. Versione di Spark e layout degli input possono influenzare i record ottenuti rigenerando il sample anche con seed fisso; usare i file inclusi per riprodurre i risultati consegnati.
+- **Cella 4 — Sample Validation:** verifica sample non vuoto, mesi attesi, ID geografici normalizzati e tipi richiesti, 24 colonne, limite dimensionale e lookup validi e identici.
+- **Cella 5 — Stop Spark Session:** arresto della sessione Spark.
 
 ### Risultati della validazione del sample
 

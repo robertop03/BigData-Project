@@ -22,12 +22,11 @@ Source: [NYC TLC Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-r
 
 ## 3. Implementation and results
 
-- **Cell 1:** HTTP HEAD requests confirmed the availability and advertised sizes of all 12 monthly files (5.82 GB; zero failures). This checks metadata, not content integrity.
-- **Cells 2–3:** prepare the selected monthly files and lookup only as needed. The fixed packaged sample is reused; full download is disabled by default (`DOWNLOAD_FULL_DATASET = False`). The saved run found two complete local monthly files and did not download the full year again.
-- **Cell 4:** optional full required-column schema validation. During preparation of the full benchmark all 12 files passed the five-column compatibility checks. This cell skips the check in the saved sample-only run. January 2023 has `bigint` geographic IDs and the other months have `int` IDs; the timestamps are `timestamp_ntz` and trip time is `bigint` in the observed files.
-- **Cells 5–6:** a local Spark session (`local[1]`, Parquet reader batch size 1024) supports raw schema inspection and normalizes both geographic IDs to `long` when regenerating the sample. With the packaged sample present, the raw-month scan is skipped.
-- **Cell 7:** if needed, regenerate using per-month sampling without replacement, fraction 0.002 and seed 42, then write normalized Parquet files sequentially. The saved execution reuses the exact packaged records. Spark versions/input layouts may affect regenerated records even with a fixed seed; use the packaged files to reproduce the submitted results.
-- **Cell 8:** verify non-empty sample, expected month coverage, normalized geographic IDs, size limit and lookup validity; **Cell 9:** stop Spark.
+- **Cell 1 — Dataset Availability and Size Verification:** HTTP HEAD requests confirmed the availability and advertised size of all 12 monthly files (5.82 GB). This verifies metadata, not content integrity.
+- **Cell 2 — Input Preparation:** prepare raw monthly files only if needed and reuse the geographic lookup. With the packaged sample present and `DOWNLOAD_FULL_DATASET = False`, no monthly files are downloaded.
+- **Cell 3 — Schema Validation and Sample Generation:** one Spark session (`local[1]`, Parquet reader batch size 1024) handles schema checks and sampling. When generating the sample, check the five required columns, cast geographic IDs to `long`, compare the normalized schemas, and sample January and July separately without replacement (fraction 0.002, seed 42). With the packaged sample present, the saved execution skips the raw-month scan and reuses the records without rewriting them. With `DOWNLOAD_FULL_DATASET = True`, the five-column compatibility checks also cover all 12 downloaded files. During preparation of the full benchmark all 12 passed these checks: January has `bigint` geographic IDs and the other months have `int` IDs; observed timestamps are `timestamp_ntz` and trip time is `bigint`. Spark versions and input layouts may affect the exact records when regenerating, even with a fixed seed; use the packaged sample to reproduce the submitted results.
+- **Cell 4 — Sample Validation:** verify non-empty sample, expected month coverage, normalized geographic IDs and required column types, 24 columns, size limit and identical valid lookup files.
+- **Cell 5 — Stop Spark Session:** release Spark resources.
 
 ### Observed sample validation
 
