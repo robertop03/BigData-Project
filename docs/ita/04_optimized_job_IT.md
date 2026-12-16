@@ -4,7 +4,7 @@
 **Notebook di riferimento:** [`04_optimized_job.ipynb`](../../src/main/python/04_optimized_job.ipynb)  
 **Fase precedente:** [Baseline Job](03_baseline_job_IT.md)  
 **Lingua:** Italiano | [English](../04_optimized_job.md)  
-**Stato:** Implementato; validazione aggregata ed equivalenza esatta degli output sul sample confermate (15 dicembre 2026). Valutazione prestazionale ancora da effettuare.
+**Stato:** Implementato; validazione aggregata ed equivalenza esatta degli output sul sample confermate (15 dicembre 2026). Validazione full e valutazione prestazionale AWS completate.
 
 ## 1. Obiettivi e ambito
 
@@ -112,7 +112,7 @@ Nella lineage dell'optimized i join presentano ancora union intermedie con sedic
 
 La lineage dell'optimized mostra entrambi gli RDD interamente in cache al momento dell'ispezione: `valid_trips_rdd` (2,9 MiB) e `mobility_imbalance_rdd` (192,2 KiB), rispettivamente quattro e otto partizioni persistenti e occupazione su disco nulla. Questi valori misurano i blocchi in cache, non la memoria totale dell'applicazione o lo spill dello shuffle.
 
-## 5. Prossimi passi
+## 5. Validazione e deployment AWS
 
 I controlli aggregati coincidono con quelli del baseline. Il confronto indipendente dei tre dataset esportati il 15 dicembre conferma l'equivalenza esatta, indipendentemente dall'ordine dei record e dal numero di file; si veda [Results Validation](05_results_validation_IT.md).
 
@@ -120,4 +120,4 @@ I controlli aggregati coincidono con quelli del baseline. Il confronto indipende
 
 Il notebook PySpark locale usa `MEMORY_AND_DISK` per entrambi gli RDD persistiti. Il benchmark Scala definitivo usa `MEMORY_AND_DISK_SER` per `validTrips` in `MobilityApp.scala` e mantiene `MEMORY_AND_DISK` per `zoneMobility` in `OptimizedJob.scala`. Le operazioni per chiave dell’optimized usano `spark.mobility.partitions` (192 nel benchmark full). Entrambe le applicazioni full disattivano le action diagnostiche aggiuntive tramite `spark.mobility.validate=false`; i controlli del lookup geografico restano attivi. L’optimized libera gli RDD persistiti e il broadcast dopo l’export.
 
-I tentativi esplorativi full su `m4.large` sono falliti per esaurimento dell’heap, anche con la cache serializzata. Le due versioni sono poi terminate sullo stesso cluster `m4.xlarge`, con due executor da 8 GiB di heap ciascuno. Questo è il benchmark da confrontare; i tentativi precedenti non costituiscono un confronto a parità di hardware. L’uguaglianza degli output full e gli effetti prestazionali misurati restano da verificare. La lineage locale dimostra miglioramenti strutturali, non uno speedup sul dataset completo.
+I tentativi esplorativi full su `m4.large` sono falliti per esaurimento dell’heap, anche con la cache serializzata. Le due versioni sono poi terminate sullo stesso cluster `m4.xlarge`, con due executor da 8 GiB di heap ciascuno. Questo è il benchmark da confrontare; i tentativi precedenti non costituiscono un confronto a parità di hardware. Tutte e tre le tabelle full superano la validazione distribuita esatta. Il benchmark completo mostra uno speedup di 1,67× (durata applicativa ridotta del 40,2%), shuffle write ridotto del 65,0% e shuffle read del 67,6%. Le cinque dipendenze locali descrivono la lineage logica; i dieci contro cinque tentativi di stage con scritture di shuffle su AWS sono misure di runtime. Si veda [Performance Analysis](06_performance_analysis_IT.md) per configurazione, motivazione del partizionamento, memoria e limiti.

@@ -4,7 +4,7 @@
 **Companion notebook:** [`03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
 **Previous phase:** [Sample Preparation](02_sample_preparation.md)  
 **Language:** English | [Italiano](ita/03_baseline_job_IT.md)  
-**Status:** Baseline completed and validated locally on the sample (15 December 2026).
+**Status:** Baseline completed locally and on AWS; exact sample and full-output validation passed (15 December 2026).
 
 ## 1. Purpose and scope
 
@@ -146,8 +146,8 @@ The `fullOuterJoin()` introduces no additional shuffle in this run (`Partitioner
 
 ## 4. Technical considerations and next steps
 
-The pipeline retains four `groupByKey()` aggregations and four distributed joins that cause shuffles. There is no explicit persistence or broadcast in the baseline. Candidate optimizations include partial aggregation, combining pickup/dropoff aggregation, compatible partitioners, broadcasting the small geographic lookup and selective persistence (Labs 101–102). The implemented strategy and structural effects are described in [Optimized Job](04_optimized_job.md); performance effects remain to be measured.
+The pipeline retains four `groupByKey()` aggregations and four distributed joins that cause shuffles. There is no explicit persistence or broadcast in the baseline. Candidate optimizations include partial aggregation, combining pickup/dropoff aggregation, compatible partitioners, broadcasting the small geographic lookup and selective persistence (Labs 101–102). The implemented strategy and structural effects are described in [Optimized Job](04_optimized_job.md); the measured effects are reported in [Performance Analysis](06_performance_analysis.md).
 
 The revised notebook reduces diagnostic actions without changing the analytical computation. Internal validation confirms totals and bounds. An independent comparison of the three 15 December exports also confirms exact equality of all 161,883 key-value pairs against the optimized version; see [Results Validation](05_results_validation.md).
 
-The eight lineage dependencies are not timing measurements. The full 2023 Scala baseline and optimized applications have now completed on the same `m4.xlarge` cluster with the same submitted resource settings. Full-output equivalence, event-log performance analysis and mobility interpretation remain pending. The local Spark UI snapshot is not the history of the AWS run.
+The eight lineage dependencies are not timing measurements. The full 2023 Scala baseline and optimized applications have now completed on the same `m4.xlarge` cluster with the same submitted resource settings. The distributed [results validation](05_results_validation.md) confirms exact equality of all three full outputs. The [AWS histories](06_performance_analysis.md) show a baseline application duration of 1,737.326 s versus 1,038.710 s for optimized (1.67× speedup). The [mobility analysis](07_mobility_analysis.md) interprets the validated outputs. The local Spark UI snapshot is not the history of the AWS run.

@@ -6,7 +6,7 @@
 
 NYC Mobility Analysis investigates urban mobility patterns using New York City High Volume For-Hire Vehicle (HVFHV) trip records. The project combines zone-level pickup and dropoff flows with origin–destination trip volumes and travel-time statistics, comparing mobility across hours of the day, months and geographic areas during 2023.
 
-The approved analytical job is implemented with Apache Spark RDDs. Two versions (baseline and optimized) were developed locally and deployed as a Scala application on AWS Virtual Lab. Exact equivalence has been verified on the development sample; full-dataset equivalence is still to be checked.
+The approved analytical job is implemented with Apache Spark RDDs. Two versions (baseline and optimized) were developed locally and deployed as a Scala application on AWS Virtual Lab. Exact output equivalence has been verified on both the development sample and the full 2023 dataset. The optimized full AWS application achieves a measured 1.67× speedup with identical analytical results.
 
 ## Dataset
 
@@ -40,7 +40,7 @@ The full dataset exceeds the course minimum of 5 GB, and the sample is within th
 
 </details>
 
-Original files are downloaded locally as needed and excluded from Git. The 12 benchmark files and the debugging sample are available on S3 for distributed execution. All 12 benchmark files have been checked for the five required columns and compatible types. The geographic IDs are normalized to `long` before combining the monthly inputs.
+Original files are downloaded locally as needed and excluded from Git. The 12 benchmark files and the debugging sample were uploaded to S3 for distributed execution. All 12 benchmark files have been checked for the five required columns and compatible types. The geographic IDs are normalized to `long` before combining the monthly inputs.
 
 ## Analytical pipeline
 
@@ -52,13 +52,13 @@ Original files are downloaded locally as needed and excluded from Git. The 12 be
 
 The revised local baseline preserves 153,410 valid trips and 174,940,270 seconds of total duration. Its final RDD lineage contains eight distinct non-sort shuffle dependencies, exceeding the course minimum of two. This is a local structural observation, not a measurement of the Scala execution on AWS.
 
-| Output | Sample records |
-|---|---:|
-| `zone_mobility` | 22,727 |
-| `enriched_routes` | 136,621 |
-| `final_mobility` | 2,535 |
+| Output | Sample records per version | Full 2023 records per version |
+|---|---:|---:|
+| `zone_mobility` | 22,727 | 75,245 |
+| `enriched_routes` | 136,621 | 16,642,219 |
+| `final_mobility` | 2,535 | 11,430 |
 
-Net flows describe completed trip records, not passenger counts, vehicle availability or unmet demand. The final analysis will distinguish the five NYC boroughs from special geographic categories.
+Net flows describe completed trip records, not passenger counts, vehicle availability or unmet demand. The final mobility analysis distinguishes the five NYC boroughs from special TLC geographic categories (EWR and N/A).
 
 ## Optimization and evaluation
 
@@ -66,7 +66,7 @@ The baseline uses straightforward `groupByKey()` aggregations and distributed jo
 
 Both local jobs use `local[4]`; the optimized keyed operations use `NUM_PARTITIONS = sc.defaultParallelism * 2` (eight partitions, following Lab 102, slide 50). The baseline retains automatic partitioning. The 15 December sample runs have eight and five distinct shuffle dependencies respectively, with sixteen and eight final partitions. These are structural observations, not measured speedups.
 
-Both versions must produce exactly the same analytical results. Notebook 05 verifies six implementations on the same development sample: Python baseline and optimized, Scala baseline and optimized locally, and Scala baseline and optimized on AWS. All 15 comparisons against the Python baseline (five candidates for each of the three outputs) passed, covering 809,415 candidate key-value comparisons. The full-dataset comparison remains pending.
+Both versions must produce exactly the same analytical results. Notebook 05 verifies six implementations on the same development sample: Python baseline and optimized, Scala baseline and optimized locally, and Scala baseline and optimized on AWS. All 15 comparisons against the Python baseline (five candidates for each of the three outputs) passed, covering 809,415 candidate key-value comparisons. The separate Scala application `mobility.FullResultsValidation` verified all three full output tables on EMR (3/3 passed, zero missing or duplicate keys, differing values and invalid rows). Notebook 05 verifies the downloaded report.
 
 Both Scala versions completed on AWS using the development sample and the full 2023 input. The first full-scale trials on `m4.large` exposed executor heap exhaustion in the optimized implementation; the final comparison uses a larger cluster and identical submitted resource settings for both versions.
 
@@ -75,7 +75,7 @@ Both Scala versions completed on AWS using the development sample and the full 2
 | Setting | Both versions |
 |---|---|
 | Cluster | 1 primary + 2 core `m4.xlarge` instances |
-| Spark deployment | EMR Spark 8.1.0, YARN cluster mode |
+| Spark deployment | EMR release emr-spark-8.1.0; Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17; YARN cluster mode |
 | Executors | 2, each with 2 cores and 8 GiB heap |
 | Executor memory overhead | 1024 MiB |
 | Driver | 1 core, 2 GiB heap, 512 MiB overhead |
@@ -85,7 +85,29 @@ Both Scala versions completed on AWS using the development sample and the full 2
 | Extra diagnostic validation | Disabled in both full runs |
 | Output prefix | `outputs/full_2023_xl/` on S3 |
 
-The full optimized Scala job uses `MEMORY_AND_DISK_SER` for valid trips and `MEMORY_AND_DISK` for zone mobility; the baseline does not persist these RDDs. Both full applications completed on 15 December 2026. Their original Spark event logs were exported from HDFS to S3; sample histories are retained as ZIP archives. Actual resource allocations, execution times, DAGs, shuffle traffic, stage/task durations, skew and spill must be verified from the histories before drawing performance conclusions. Full-output equivalence and mobility interpretation remain separate tasks.
+The full optimized Scala job uses `MEMORY_AND_DISK_SER` for valid trips and `MEMORY_AND_DISK` for zone mobility; the baseline does not persist these RDDs. Both full applications completed on 15 December 2026; the logs confirm two executors with two cores each for both runs. The 192 configured partitions are a conservative tuning choice for the large keyed intermediates, not an experimentally optimal value; the principal read stages have 1,392 input partitions. See [Performance Analysis](docs/06_performance_analysis.md) for the rationale and limitations.
+
+### Measured performance
+
+| Metric | Baseline full | Optimized full | Change |
+|---|---:|---:|---:|
+| Application duration | 28 min 57 s | 17 min 19 s | **−40.2% (1.67× speedup)** |
+| Shuffle write | 10.86 GiB | 3.80 GiB | −65.0% |
+| Shuffle read | 14.67 GiB | 4.75 GiB | −67.6% |
+| Remote shuffle read | 7.34 GiB | 2.37 GiB | −67.7% |
+| Completed stage attempts | 27 | 23 | −14.8% |
+| Shuffle-writing stage attempts | 10 | 5 | −50% |
+| Task attempts | 5,728 | 3,951 | −31.0% |
+| Completed jobs | 17 | 18 | +1 broadcast preparation job |
+| Cumulative task GC | 62.64 s | 128.48 s | Increased |
+
+The sample also improves from 83.36 to 53.97 s (1.54×). The full benchmark records no unsuccessful tasks or shuffle spill in either mode, but higher cumulative task GC in optimized. Application time excludes EMR queue/provisioning. Only one successful execution per mode and scale was measured; results do not establish an optimum or isolate scaling effects. The original logs are retained, and a losslessly converted portable ZIP enables event-log analysis without Zstandard.
+
+## Mobility results
+
+The validated full aggregates cover **232,481,513 valid trips** with a weighted mean duration of 19.86 minutes. The largest monthly volume occurs in December (20.52 million), the busiest pickup hour is 18:00–18:59, and 74.48% of trips whose endpoints both belong to the five NYC boroughs stay within one borough. The zone-flow ranking highlights airport arrivals and departure-heavy Manhattan zones. These are HVFHV trip-record patterns, not measures of all urban mobility or unmet demand.
+
+The 5,896 dropoffs corresponding to 2023 pickups that occur in January 2024 are retained in the cohort balance. Notebook 07 creates four figures and documents the interpretation and limitations; no additional Spark run is necessary.
 
 ## Technology stack
 
@@ -101,12 +123,23 @@ Prerequisites: Docker and VS Code with the Dev Containers extension.
 4. Run `02_sample_preparation.ipynb` to check source metadata, download the source files, verify the required schemas and validate or generate the development sample. The 2023 subset is the input for the full benchmark. Required monthly files and lookup are downloaded if needed; the existing sample is reused.
 5. Run `03_baseline_job.ipynb` to execute and validate the baseline on the sample. The three JSON Lines outputs are written under `outputs/baseline/sample_<run_id>/`.
 6. Run `04_optimized_job.ipynb` to generate the optimized outputs under `outputs/optimized/sample_<run_id>/`.
-7. Run the Scala application in both modes on the sample and collect the corresponding AWS sample outputs. Notebook 05 expects the Python outputs under `outputs/baseline/` and `outputs/optimized/`, local Scala outputs under `outputs/scala/`, and downloaded AWS sample outputs under `outputs/aws/sample/`.
-8. Run `05_results_validation.ipynb` to compare all six sample implementations. Generated outputs are ignored by Git; regenerate or download them after a fresh clone.
-9. Use `src/main/scala/mobility/MobilityApp.scala` as the entry point for the AWS application. The Gradle JAR is built with `./gradlew clean jar` inside the Dev Container. Its arguments are mode (`baseline` or `optimized`), output root, lookup path, and one or more trip input paths. AWS authentication on EMR relies on the instance roles. Keep local AWS credentials private and do not distribute artifacts containing active credentials.
-10. Use `06_performance_analysis.ipynb` for the event-log analysis. The current notebook analyzes the sample ZIP histories; support for the full benchmark's original `.zstd` logs and the full mobility analysis are still pending.
+7. Run the Scala application in both modes on the sample and collect the corresponding AWS sample outputs (see [AWS deployment](docs/06_aws_deployment.md)). Notebook 05 expects Python outputs in `outputs/baseline/` and `outputs/optimized/`, local Scala outputs in `outputs/scala/`, and AWS sample outputs in `outputs/aws/sample/`. Use the same fixed sample across all six implementations.
+8. Run `05_results_validation.ipynb` to compare the six sample implementations and verify the full validation report in `outputs/aws/validation/full_2023_xl/`.
+9. Run `06_performance_analysis.ipynb` with `event_logs/aws/spark_events_portable.zip`. The notebook uses the original events for sample and full applications, losslessly repacked in standard ZIP format, without needing Spark or AWS credentials.
+10. Run `07_mobility_analysis.ipynb` with the full optimized aggregate directories `outputs/aws/full_2023_xl/optimized/zone_mobility/` and `outputs/aws/full_2023_xl/optimized/final_mobility/`, the lookup and the validation report. No full raw-data download, new AWS job or Zstandard installation is needed for notebooks 05 (given the saved exports), 06 and 07.
 
-The first two notebooks perform data exploration and preparation. The main analytical job runs on the small sample for local development. Each notebook should be saved with all cells executed before submission. The Scala application has been deployed successfully. The detailed AWS deployment guide is being finalized.
+The Gradle JAR is built in the Dev Container using `./gradlew clean jar`. `mobility.MobilityApp` accepts mode, output root, zones path and one or more trip paths. `mobility.FullResultsValidation` accepts two full run directories and a report output path. To reproduce the local Scala sample exports from the Dev Container:
+
+```bash
+./gradlew clean jar
+for MODE in baseline optimized; do
+  spark-submit --master 'local[4]' --class mobility.MobilityApp \
+    build/libs/BigDataProject.jar "$MODE" /workspace/outputs/scala \
+    /workspace/datasets/sample/taxi_zone_lookup.csv /workspace/datasets/sample/trips/
+done
+```
+
+The Python job notebooks use the small sample. Notebooks 01–02 may download source files during data exploration and preparation. Source data, generated outputs and local history-server storage are excluded from Git, so a fresh clone alone does not provide every input for the analysis notebooks.
 
 ## Repository structure
 
@@ -123,7 +156,8 @@ The first two notebooks perform data exploration and preparation. The main analy
 ├── history/                # Local Spark History Server storage (ignored by Git)
 ├── event_logs/aws/         # Spark event logs retained for analysis
 │   ├── sample/             # Sample History Server ZIP archives
-│   └── full_2023_xl/       # Original full benchmark event-log directories
+│   ├── full_2023_xl/       # Original full benchmark event-log directories
+│   └── spark_events_portable.zip  # Standard ZIP of decoded original events
 ├── outputs/                # Generated results (ignored by Git)
 ├── readmes/                # Course instructions and lab material
 ├── src/main/
@@ -143,24 +177,22 @@ The first two notebooks perform data exploration and preparation. The main analy
 | 03 — Baseline Job | [Notebook](src/main/python/03_baseline_job.ipynb) | [EN](docs/03_baseline_job.md) | [IT](docs/ita/03_baseline_job_IT.md) |
 | 04 — Optimized Job | [Notebook](src/main/python/04_optimized_job.ipynb) | [EN](docs/04_optimized_job.md) | [IT](docs/ita/04_optimized_job_IT.md) |
 | 05 — Results Validation | [Notebook](src/main/python/05_results_validation.ipynb) | [EN](docs/05_results_validation.md) | [IT](docs/ita/05_results_validation_IT.md) |
-| 06 — Performance Analysis | [Notebook](src/main/python/06_performance_analysis.ipynb) | Pending | Pending |
+| AWS Deployment | — | [EN](docs/06_aws_deployment.md) | [IT](docs/ita/06_aws_deployment_IT.md) |
+| 06 — Performance Analysis | [Notebook](src/main/python/06_performance_analysis.ipynb) | [EN](docs/06_performance_analysis.md) | [IT](docs/ita/06_performance_analysis_IT.md) |
+| 07 — Mobility Analysis | [Notebook](src/main/python/07_mobility_analysis.ipynb) | [EN](docs/07_mobility_analysis.md) | [IT](docs/ita/07_mobility_analysis_IT.md) |
 
-## Project status
+## Project status and submission
 
-- [x] Dataset and analytical job approved.
-- [x] Dataset size verification and preliminary data-quality analysis.
-- [x] Sample preparation, schema normalization and validation for the four selected months.
-- [x] Baseline RDD implementation and local sample validation.
-- [x] Optimized RDD implementation and exact output comparison on the sample.
-- [x] Full-dataset schema compatibility, Scala application and JAR build.
-- [x] Upload benchmark dataset and sample to S3; complete both Scala modes on AWS at both scales.
-- [x] Exact sample validation across all six implementations.
-- [x] Export both full benchmark event logs to S3.
-- [ ] Verify and retain the full histories locally; finish the performance analysis.
-- [ ] Verify exact equivalence of the full benchmark outputs.
-- [ ] Finalize the AWS deployment documentation.
-- [ ] Analyze and visualize mobility results.
-- [ ] Prepare the final ZIP submission (at least three days before the exam).
+- [x] Dataset and analytical job approved; source size and schema verified.
+- [x] Development sample prepared; local Python and Scala implementations completed.
+- [x] Both Scala modes completed on AWS with sample and full 2023 data.
+- [x] Exact sample validation (15/15) and full-output validation (3/3).
+- [x] Original benchmark event logs retained and performance analyzed.
+- [x] Full mobility results visualized and interpreted.
+- [x] Technical and AWS deployment documentation completed.
+- [ ] Prepare and send the final ZIP to the teacher at least three days before the oral exam, as specified by the course instructions.
+
+The submission should include the project source, Gradle wrapper/configuration, Dev Container and Docker files, documentation, all notebooks saved with their cells executed, the fixed development sample, lookup, original sample and full execution histories, and the portable event archive. Keep the six sample output directories, the full optimized `zone_mobility` and `final_mobility` aggregates and the small full validation report (including each `_SUCCESS` marker) in the submission ZIP so notebooks 05–07 can run offline against the saved results. These outputs are ignored by Git; explicitly include them when packaging. Direct source links are listed above; the full raw dataset and huge full enriched-route exports need not be included. Exclude credentials, private keys, debugging artifacts and transient build/container caches.
 
 ## Course materials
 

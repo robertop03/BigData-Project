@@ -4,7 +4,7 @@
 **Companion notebook:** [`04_optimized_job.ipynb`](../src/main/python/04_optimized_job.ipynb)  
 **Previous phase:** [Baseline Job](03_baseline_job.md)  
 **Language:** English | [Italiano](ita/04_optimized_job_IT.md)  
-**Status:** Implemented; local aggregate validation and exact sample output equivalence confirmed (15 December 2026). Performance evaluation remains pending.
+**Status:** Implemented; local aggregate validation and exact sample output equivalence confirmed (15 December 2026). Full-output equivalence and AWS performance evaluation completed.
 
 ## 1. Purpose and scope
 
@@ -112,7 +112,7 @@ The joins still have intermediate sixteen-partition unions in the optimized line
 
 The optimized lineage shows both persisted RDDs fully cached at inspection time: `valid_trips_rdd` (2.9 MiB) and `mobility_imbalance_rdd` (192.2 KiB), four and eight cached partitions respectively, with zero disk storage. This measures cached blocks, not total application memory or shuffle spill.
 
-## 5. Next steps
+## 5. Validation and AWS deployment
 
 Aggregate checks agree with the baseline. An independent comparison of the three 15 December exports confirms exact equivalence, independently of record order and file count; see [Results Validation](05_results_validation.md).
 
@@ -120,4 +120,4 @@ Aggregate checks agree with the baseline. An independent comparison of the three
 
 The local PySpark notebook uses `MEMORY_AND_DISK` for both persisted RDDs. The final Scala benchmark uses `MEMORY_AND_DISK_SER` for `validTrips` in `MobilityApp.scala` and retains `MEMORY_AND_DISK` for `zoneMobility` in `OptimizedJob.scala`. Explicit optimized keyed operations use `spark.mobility.partitions` (192 in the full benchmark). Both full applications disable extra diagnostic actions through `spark.mobility.validate=false`; geographic lookup checks remain active. The optimized application releases the cached RDDs and broadcast lookup after export.
 
-Exploratory optimized full runs on `m4.large` failed with heap exhaustion, including a serialized-cache attempt. Both modes subsequently completed on the same `m4.xlarge` cluster using two executors with 8 GiB heap each. This is the benchmark to compare; the earlier trials are not equivalent hardware comparisons. Full-output equality and measured performance effects still require verification. Local lineage demonstrates structural improvements, not full-dataset speedup.
+Exploratory optimized full runs on `m4.large` failed with heap exhaustion, including a serialized-cache attempt. Both modes subsequently completed on the same `m4.xlarge` cluster using two executors with 8 GiB heap each. This is the benchmark to compare; the earlier trials are not equivalent hardware comparisons. All three full output tables passed exact distributed validation. The full benchmark shows 1.67× speedup (40.2% shorter application duration), 65.0% less shuffle write and 67.6% less shuffle read. The five local shuffle dependencies describe logical lineage; the ten versus five shuffle-writing stage attempts on AWS are runtime measurements. See [Performance Analysis](06_performance_analysis.md) for the configuration, partitioning rationale, memory trade-offs and limitations.
