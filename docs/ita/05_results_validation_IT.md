@@ -3,7 +3,7 @@
 **Notebook di riferimento:** [`05_results_validation.ipynb`](../../src/main/python/05_results_validation.ipynb)  
 **Fase precedente:** [Optimized Job](04_optimized_job_IT.md)  
 **Lingua:** Italiano | [English](../05_results_validation.md)  
-**Stato:** Equivalenza esatta del sample confermata tra sei implementazioni (15 dicembre 2026). Validazione full superata (3/3 tabelle).
+**Stato:** Equivalenza esatta del sample confermata tra sei implementazioni (16 dicembre 2026). Validazione full superata (3/3 tabelle).
 
 ## 1. Obiettivo e metodo
 
@@ -15,23 +15,23 @@ Il notebook seleziona l'ultima directory `sample_*` o `run_*` di ciascuna implem
 
 | Implementazione | Directory dell'esecuzione |
 |---|---|
-| Python Baseline | `sample_20261215_102811_265080` |
-| Python Optimized | `sample_20261215_103059_151634` |
-| Scala Baseline — locale | `run_20261215_115010_609402` |
-| Scala Optimized — locale | `run_20261215_115209_878573` |
-| Scala Baseline — AWS | `run_20261215_125742_807006` |
-| Scala Optimized — AWS | `run_20261215_130230_985181` |
+| Python Baseline | `sample_20261216_092958_703315` |
+| Python Optimized | `sample_20261216_093450_295482` |
+| Scala Baseline — locale | `run_20261216_094339_584285` |
+| Scala Optimized — locale | `run_20261216_094620_930014` |
+| Scala Baseline — AWS | `run_20261216_101025_872304` |
+| Scala Optimized — AWS | `run_20261216_101154_231739` |
 
 ## 3. Risultati
 
 | Dataset | Record per versione | Confronti superati | Chiavi mancanti / aggiuntive | Valori differenti |
 |---|---:|---:|---|---:|
-| `zone_mobility` | 22.727 | 5/5 | 0 / 0 | 0 |
-| `enriched_routes` | 136.621 | 5/5 | 0 / 0 | 0 |
-| `final_mobility` | 2.535 | 5/5 | 0 / 0 | 0 |
-| **Totale** | **161.883** | **15/15** | **0 / 0** | **0** |
+| `zone_mobility` | 11.343 | 5/5 | 0 / 0 | 0 |
+| `enriched_routes` | 67.469 | 5/5 | 0 / 0 | 0 |
+| `final_mobility` | 1.276 | 5/5 | 0 / 0 | 0 |
+| **Totale** | **80.088** | **15/15** | **0 / 0** | **0** |
 
-Il notebook eseguito conferma il superamento di tutti i 15 confronti (cinque candidati rispetto a Python Baseline per ciascuno dei tre dataset), per un totale di 809.415 confronti chiave-valore dei candidati. Il sample comune è il sottoinsieme fisso di sviluppo di 153.410 corse del 2023 e 2024. I test verificano l'equivalenza su questo sample, non sull'intero anno.
+Il notebook eseguito conferma il superamento di tutti i 15 confronti (cinque candidati rispetto a Python Baseline per ciascuno dei tre dataset), per un totale di 400.440 confronti chiave-valore dei candidati. Il sample comune è il sottoinsieme fisso di sviluppo di 75.631 corse del 2023. I test verificano l'equivalenza su questo sample, non sull'intero anno.
 
 ## 4. Validazione dei risultati full (AWS)
 

@@ -16,9 +16,9 @@ The approved analytical job is implemented with Apache Spark RDDs. Two versions 
 |---|---|
 | Full trip dataset | 12 monthly HVFHV Parquet files (January–December 2023), approximately 5.82 GB based on verified HTTP metadata |
 | Geographic lookup | [Taxi Zone Lookup CSV](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv), 265 unique location IDs |
-| Local development sample | 153,410 trips, 24 columns, 12 Parquet files, 6.77 MB including lookup and auxiliary files |
+| Local development sample | 75,631 trips, 24 columns, 2 Parquet files, 3.17 MB including lookup and auxiliary files |
 
-The full dataset exceeds the course minimum of 5 GB, and the sample is within the 10 MB limit. The development sample uses January and July of 2023 and 2024, with a sampling fraction of 0.002 and seed 42. The 2024 records are used exclusively for local development and sample validation (including the AWS sample test); they are not part of the 2023 production benchmark. The sample is not intended to be statistically representative of the benchmark year.
+The full dataset exceeds the course minimum of 5 GB, and the sample is within the 10 MB limit. The development sample uses January and July of 2023, with a sampling fraction of 0.002 and seed 42. Both months belong to the full 2023 benchmark. The sample is not intended to be statistically representative of the benchmark year.
 
 <details>
 <summary>Direct download links — all 12 monthly Parquet files for 2023</summary>
@@ -50,13 +50,13 @@ Original files are downloaded locally as needed and excluded from Git. The 12 be
 4. **Mobility integration:** join routes with origin and destination flow indicators and geographic metadata.
 5. **Final aggregation:** summarize counts, duration statistics and trip-weighted endpoint net flows by pickup period and origin/destination borough.
 
-The revised local baseline preserves 153,410 valid trips and 174,940,270 seconds of total duration. Its final RDD lineage contains eight distinct non-sort shuffle dependencies, exceeding the course minimum of two. This is a local structural observation, not a measurement of the Scala execution on AWS.
+The revised local baseline preserves 75,631 valid trips and 85,625,811 seconds of total duration. Its final RDD lineage contains eight distinct non-sort shuffle dependencies, exceeding the course minimum of two. This is a local structural observation, not a measurement of the Scala execution on AWS.
 
 | Output | Sample records per version | Full 2023 records per version |
 |---|---:|---:|
-| `zone_mobility` | 22,727 | 75,245 |
-| `enriched_routes` | 136,621 | 16,642,219 |
-| `final_mobility` | 2,535 | 11,430 |
+| `zone_mobility` | 11,343 | 75,245 |
+| `enriched_routes` | 67,469 | 16,642,219 |
+| `final_mobility` | 1,276 | 11,430 |
 
 Net flows describe completed trip records, not passenger counts, vehicle availability or unmet demand. The final mobility analysis distinguishes the five NYC boroughs from special TLC geographic categories (EWR and N/A).
 
@@ -64,9 +64,9 @@ Net flows describe completed trip records, not passenger counts, vehicle availab
 
 The baseline uses straightforward `groupByKey()` aggregations and distributed joins. The optimized version implements partial aggregation with `reduceByKey()`, combining pickup and dropoff aggregation, compatible partitioning, broadcast geographic enrichment and selective persistence.
 
-Both local jobs use `local[4]`; the optimized keyed operations use `NUM_PARTITIONS = sc.defaultParallelism * 2` (eight partitions, following Lab 102, slide 50). The baseline retains automatic partitioning. The 15 December sample runs have eight and five distinct shuffle dependencies respectively, with sixteen and eight final partitions. These are structural observations, not measured speedups.
+Both local jobs use `local[1]`; the optimized keyed operations use `NUM_PARTITIONS = sc.defaultParallelism * 2` (two partitions, following Lab 102, slide 50). The baseline retains automatic partitioning. The 16 December sample runs have eight and five distinct shuffle dependencies respectively, with five and two final partitions. These are structural observations, not measured speedups.
 
-Both versions must produce exactly the same analytical results. Notebook 05 verifies six implementations on the same development sample: Python baseline and optimized, Scala baseline and optimized locally, and Scala baseline and optimized on AWS. All 15 comparisons against the Python baseline (five candidates for each of the three outputs) passed, covering 809,415 candidate key-value comparisons. The separate Scala application `mobility.FullResultsValidation` verified all three full output tables on EMR (3/3 passed, zero missing or duplicate keys, differing values and invalid rows). Notebook 05 verifies the downloaded report.
+Both versions must produce exactly the same analytical results. Notebook 05 verifies six implementations on the same development sample: Python baseline and optimized, Scala baseline and optimized locally, and Scala baseline and optimized on AWS. All 15 comparisons against the Python baseline (five candidates for each of the three outputs) passed, covering 400,440 candidate key-value comparisons. The separate Scala application `mobility.FullResultsValidation` verified all three full output tables on EMR (3/3 passed, zero missing or duplicate keys, differing values and invalid rows). Notebook 05 verifies the downloaded report.
 
 Both Scala versions completed on AWS using the development sample and the full 2023 input. The first full-scale trials on `m4.large` exposed executor heap exhaustion in the optimized implementation; the final comparison uses a larger cluster and identical submitted resource settings for both versions.
 
@@ -101,7 +101,7 @@ The full optimized Scala job uses `MEMORY_AND_DISK_SER` for valid trips and `MEM
 | Completed jobs | 17 | 18 | +1 broadcast preparation job |
 | Cumulative task GC | 62.64 s | 128.48 s | Increased |
 
-The sample also improves from 83.36 to 53.97 s (1.54×). The full benchmark records no unsuccessful tasks or shuffle spill in either mode, but higher cumulative task GC in optimized. Application time excludes EMR queue/provisioning. Only one successful execution per mode and scale was measured; results do not establish an optimum or isolate scaling effects. The original logs are retained, and a losslessly converted portable ZIP enables event-log analysis without Zstandard.
+The sample also improves from 55.73 to 44.47 s (1.25×). The full benchmark records no unsuccessful tasks or shuffle spill in either mode, but higher cumulative task GC in optimized. Application time excludes EMR queue/provisioning. Only one successful execution per mode and scale was measured; results do not establish an optimum or isolate scaling effects. The original logs are retained, and a losslessly converted portable ZIP enables event-log analysis without Zstandard.
 
 ## Mobility results
 
@@ -120,7 +120,7 @@ Prerequisites: Docker and VS Code with the Dev Containers extension.
 1. Open the repository in VS Code and select **Dev Containers: Reopen in Container**. The project is mounted at `/workspace`.
 2. Open the notebooks in `src/main/python/` using the container's Python kernel.
 3. Run `01_data_understanding.ipynb` to explore January 2024 as a separate development and data-quality check. Missing source files are downloaded automatically.
-4. Run `02_sample_preparation.ipynb` to check source metadata, download the source files, verify the required schemas and validate or generate the development sample. The 2023 subset is the input for the full benchmark. Required monthly files and lookup are downloaded if needed; the existing sample is reused.
+4. Run `02_sample_preparation.ipynb` to check source metadata and validate or generate the development sample. The full download and schema validation are optional (`DOWNLOAD_FULL_DATASET = True`). The 2023 subset is the input for the full benchmark. Selected monthly files and lookup are downloaded if needed; the existing sample is reused.
 5. Run `03_baseline_job.ipynb` to execute and validate the baseline on the sample. The three JSON Lines outputs are written under `outputs/baseline/sample_<run_id>/`.
 6. Run `04_optimized_job.ipynb` to generate the optimized outputs under `outputs/optimized/sample_<run_id>/`.
 7. Run the Scala application in both modes on the sample and collect the corresponding AWS sample outputs (see [AWS deployment](docs/06_aws_deployment.md)). Notebook 05 expects Python outputs in `outputs/baseline/` and `outputs/optimized/`, local Scala outputs in `outputs/scala/`, and AWS sample outputs in `outputs/aws/sample/`. Use the same fixed sample across all six implementations.
@@ -133,7 +133,7 @@ The Gradle JAR is built in the Dev Container using `./gradlew clean jar`. `mobil
 ```bash
 ./gradlew clean jar
 for MODE in baseline optimized; do
-  spark-submit --master 'local[4]' --class mobility.MobilityApp \
+  spark-submit --master 'local[1]' --class mobility.MobilityApp \
     build/libs/BigDataProject.jar "$MODE" /workspace/outputs/scala \
     /workspace/datasets/sample/taxi_zone_lookup.csv /workspace/datasets/sample/trips/
 done
@@ -155,7 +155,7 @@ The Python job notebooks use the small sample. Notebooks 01–02 may download so
 │   └── ita/                # Italian translations
 ├── history/                # Local Spark History Server storage (ignored by Git)
 ├── event_logs/aws/         # Spark event logs retained for analysis
-│   ├── sample/             # Sample History Server ZIP archives
+│   ├── sample_2023/        # Original rolling Spark event logs
 │   ├── full_2023_xl/       # Original full benchmark event-log directories
 │   └── spark_events_portable.zip  # Standard ZIP of decoded original events
 ├── outputs/                # Generated results (ignored by Git)

@@ -6,11 +6,11 @@
 
 ## 1. Method and configuration
 
-The analysis uses the Spark event logs of the Scala applications deployed in YARN cluster mode on AWS EMR (Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17). Original histories are retained in `event_logs/aws/sample/` and `event_logs/aws/full_2023_xl/`. The portable archive `event_logs/aws/spark_events_portable.zip` contains the same decoded JSON Lines events in standard ZIP DEFLATE format, with SHA-256 hashes of the original compressed segments and decoded bytes in its manifest. The notebook verifies the decoded hashes, application IDs and successful completion without starting Spark or installing Zstandard.
+The analysis uses the Spark event logs of the Scala applications deployed in YARN cluster mode on AWS EMR (Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17). Original histories are retained in `event_logs/aws/sample_2023/` and `event_logs/aws/full_2023_xl/`. The portable archive `event_logs/aws/spark_events_portable.zip` contains the same decoded JSON Lines events in standard ZIP DEFLATE format, with SHA-256 hashes of the original compressed segments and decoded bytes in its manifest. The notebook verifies the decoded hashes, application IDs and successful completion without starting Spark or installing Zstandard.
 
 | Dataset | Baseline application ID | Optimized application ID |
 |---|---|---|
-| Sample (153,410 trips) | `application_1797339292696_0001` | `application_1797339292696_0002` |
+| Sample (75,631 trips) | `application_1797415409192_0001` | `application_1797415409192_0002` |
 | Full 2023 (12 Parquet files, 5.82 GB) | `application_1797357251692_0002` | `application_1797357251692_0001` |
 
 | Property | Sample (both modes) | Full XL (both modes) |
@@ -30,7 +30,7 @@ The two full runs used the same submitted resource settings and the logs confirm
 
 ### Partitioning rationale
 
-Lab 102 (slide 50) and Lab 104 (Tuning summary) describe approximately two partitions per execution core as a starting point/lower bound, not a universal optimum. The local sample uses eight optimized partitions for four threads. For the full benchmark, 192 was selected as a conservative tuning choice to distribute large keyed intermediates across smaller tasks and reduce the memory pressure of large shuffle groups. With four executor cores, this allows up to four concurrent tasks and 48 waves for a stage with exactly 192 tasks (ignoring scheduling variability). It does not create 192 executors or cores.
+Lab 102 (slide 50) and Lab 104 (Tuning summary) describe approximately two partitions per execution core as a starting point/lower bound, not a universal optimum. The local sample uses two optimized partitions for one thread. For the full benchmark, 192 was selected as a conservative tuning choice to distribute large keyed intermediates across smaller tasks and reduce the memory pressure of large shuffle groups. With four executor cores, this allows up to four concurrent tasks and 48 waves for a stage with exactly 192 tasks (ignoring scheduling variability). It does not create 192 executors or cores.
 
 The full logs show 1,392 input partitions in the principal scanning stages and 192 partitions in several keyed/shuffle stages; the one-partition lookup stages are different again. The baseline uses Spark's default partitioning with `spark.default.parallelism=192`, and optimized explicitly requests 192 for its keyed operations. Both receive the same configuration. Too many partitions can increase scheduling overhead; the observed very short input tasks illustrate this trade-off. The benchmark demonstrates effectiveness at this configuration, not that 192 is optimal: no controlled partition-count sweep was performed, nor can a particular partition count alone guarantee freedom from memory errors.
 
@@ -40,22 +40,22 @@ Elapsed time is ApplicationEnd minus ApplicationStart; it excludes cluster provi
 
 | Metric | Sample baseline | Sample optimized | Full baseline | Full optimized |
 |---|---:|---:|---:|---:|
-| Application duration (s) | 83.36 | 53.97 | 1,737.33 | 1,038.71 |
+| Application duration (s) | 55.73 | 44.47 | 1,737.33 | 1,038.71 |
 | Completed jobs | 15 | 16 | 17 | 18 |
 | Completed stage attempts | 25 | 21 | 27 | 23 |
 | Shuffle-writing stage attempts | 10 | 5 | 10 | 5 |
-| Task attempts | 101 | 118 | 5,728 | 3,951 |
-| Shuffle write (MiB) | 45.68 | 20.83 | 11,124.32 | 3,896.09 |
-| Shuffle read (MiB) | 89.95 | 36.60 | 15,026.90 | 4,863.34 |
+| Task attempts | 44 | 103 | 5,728 | 3,951 |
+| Shuffle write (MiB) | 20.91 | 9.81 | 11,124.32 | 3,896.09 |
+| Shuffle read (MiB) | 42.50 | 17.53 | 15,026.90 | 4,863.34 |
 | Remote shuffle read (MiB) | 0 | 0 | 7,511.87 | 2,422.79 |
-| Executor run time (s) | 181.17 | 84.74 | 6,738.85 | 3,885.16 |
-| Executor CPU time (s) | 72.07 | 26.50 | 6,245.01 | 3,407.91 |
-| Cumulative task GC (s) | 5.68 | 3.17 | 62.64 | 128.48 |
+| Executor run time (s) | 51.84 | 57.60 | 6,738.85 | 3,885.16 |
+| Executor CPU time (s) | 30.28 | 18.85 | 6,245.01 | 3,407.91 |
+| Cumulative task GC (s) | 1.20 | 1.55 | 62.64 | 128.48 |
 | Memory/disk spill; unsuccessful tasks | 0 | 0 | 0 | 0 |
 
 Speedup = baseline time / optimized time; time reduction = (baseline time − optimized time) / baseline time.
 
-- **Sample:** 1.54× speedup, 35.3% less application time; all recorded shuffle reads are local to the single executor.
+- **Sample:** 1.25× speedup, 20.2% less application time; all recorded shuffle reads are local to the single executor.
 - **Full:** 1.67× speedup, 40.2% less application time (28 min 57 s → 17 min 19 s). Shuffle writes drop 65.0% (10.86 → 3.80 GiB), reads 67.6% (14.67 → 4.75 GiB), remote reads 67.7% (7.34 → 2.37 GiB), task attempts 31.0%, and cumulative CPU time 45.4%.
 
 ## 3. DAG and shuffle operations
@@ -71,7 +71,7 @@ The notebook reconstructs the stage DAGs for enriched-route and final-mobility e
 | Geographic enrichment | 2,732.53 | 0.00 |
 | Final aggregation | 631.82 | 42.72 |
 
-Combining pickup/dropoff events and using `reduceByKey` with map-side combining substantially reduce aggregation traffic. On the sample, OD aggregation instead writes 3.63 → 5.57 MiB: many keys have few trips, and partial tuples are larger than individual durations. The two large mobility joins remain; the two geographic joins are replaced by local lookup via broadcast of 265 records. The additional `collectAsMap` action explains the extra Spark job (17 → 18 for full), while completed stages and shuffle-writing stages decrease. A job count alone is not a performance measure.
+Combining pickup/dropoff events and using `reduceByKey` with map-side combining substantially reduce aggregation traffic. On the sample, OD aggregation instead writes 1.71 → 2.55 MiB: many keys have few trips, and partial tuples are larger than individual durations. The two large mobility joins remain; the two geographic joins are replaced by local lookup via broadcast of 265 records. The additional `collectAsMap` action explains the extra Spark job (17 → 18 for full), while completed stages and shuffle-writing stages decrease. A job count alone is not a performance measure. Sample task attempts increase from 44 to 103 and cumulative executor run time rises from 51.84 to 57.60 s, while cumulative CPU time falls from 30.28 to 18.85 s.
 
 For the full runs, the enriched-routes export job decreases from 1,119.104 to 529.261 s, including its required upstream work, and the final export job from 130.766 to 77.959 s. Durations are not pure S3 write timings. The course requirement of at least two non-sort shuffles is satisfied by the main job; the local final RDD lineage counts eight baseline versus five optimized shuffle dependencies, a different quantity from runtime stage attempts.
 

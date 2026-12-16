@@ -3,7 +3,7 @@
 **Companion notebook:** [`05_results_validation.ipynb`](../src/main/python/05_results_validation.ipynb)  
 **Previous phase:** [Optimized Job](04_optimized_job.md)  
 **Language:** English | [Italiano](ita/05_results_validation_IT.md)  
-**Status:** Exact sample output equivalence confirmed across six implementations (15 December 2026). Full-output validation passed (3/3 tables).
+**Status:** Exact sample output equivalence confirmed across six implementations (16 December 2026). Full-output validation passed (3/3 tables).
 
 ## 1. Objective and method
 
@@ -15,23 +15,23 @@ The notebook selects the latest `sample_*` or `run_*` directory for each impleme
 
 | Implementation | Run directory |
 |---|---|
-| Python Baseline | `sample_20261215_102811_265080` |
-| Python Optimized | `sample_20261215_103059_151634` |
-| Scala Baseline — local | `run_20261215_115010_609402` |
-| Scala Optimized — local | `run_20261215_115209_878573` |
-| Scala Baseline — AWS | `run_20261215_125742_807006` |
-| Scala Optimized — AWS | `run_20261215_130230_985181` |
+| Python Baseline | `sample_20261216_092958_703315` |
+| Python Optimized | `sample_20261216_093450_295482` |
+| Scala Baseline — local | `run_20261216_094339_584285` |
+| Scala Optimized — local | `run_20261216_094620_930014` |
+| Scala Baseline — AWS | `run_20261216_101025_872304` |
+| Scala Optimized — AWS | `run_20261216_101154_231739` |
 
 ## 3. Results
 
 | Dataset | Records per version | Passed comparisons | Missing / extra keys | Different values |
 |---|---:|---:|---|---:|
-| `zone_mobility` | 22,727 | 5/5 | 0 / 0 | 0 |
-| `enriched_routes` | 136,621 | 5/5 | 0 / 0 | 0 |
-| `final_mobility` | 2,535 | 5/5 | 0 / 0 | 0 |
-| **Total** | **161,883** | **15/15** | **0 / 0** | **0** |
+| `zone_mobility` | 11,343 | 5/5 | 0 / 0 | 0 |
+| `enriched_routes` | 67,469 | 5/5 | 0 / 0 | 0 |
+| `final_mobility` | 1,276 | 5/5 | 0 / 0 | 0 |
+| **Total** | **80,088** | **15/15** | **0 / 0** | **0** |
 
-The executed notebook confirms all 15 comparisons passed (five candidates against Python Baseline for each of the three datasets), corresponding to 809,415 candidate key-value comparisons. The shared sample is the fixed 153,410-trip development subset from 2023 and 2024. The tests verify equivalence on this sample, not the complete year.
+The executed notebook confirms all 15 comparisons passed (five candidates against Python Baseline for each of the three datasets), corresponding to 400,440 candidate key-value comparisons. The shared sample is the fixed 75,631-trip development subset from 2023. The tests verify equivalence on this sample, not the complete year.
 
 ## 4. Full-year results validation (AWS)
 

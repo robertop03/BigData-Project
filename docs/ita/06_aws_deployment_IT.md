@@ -1,11 +1,11 @@
 # NYC Mobility Analysis — Deployment AWS
 
-**Data delle esecuzioni:** 15 dicembre 2026  
+**Date delle esecuzioni:** 15 dicembre 2026 (full), 16 dicembre 2026 (sample)  
 **Lingua:** Italiano | [English — guida operativa con tutti i comandi](../06_aws_deployment.md)
 
 ## 1. AWS CLI and S3
 
-Avvio del Learner Lab, configurazione di AWS CLI con credenziali temporanee e regione us-east-1. Creazione del bucket S3, caricamento dei dodici Parquet del 2023 (5,82 GB), del sample di sviluppo (6,77 MB) e del lookup geografico. I file aggiuntivi del 2024 presenti nell'upload non fanno parte del benchmark full. Le credenziali e le chiavi private non sono incluse nel repository o nella consegna.
+Avvio del Learner Lab, configurazione di AWS CLI con credenziali temporanee e regione us-east-1. Creazione del bucket S3, caricamento dei dodici Parquet del 2023 (5,82 GB), del sample di sviluppo (3,17 MB) e del lookup geografico. Il sample include solo gennaio e luglio 2023. Le credenziali e le chiavi private non sono incluse nel repository o nella consegna.
 
 ## 2. JAR and cluster
 
@@ -13,7 +13,7 @@ Compilazione dell'applicazione Scala con `./gradlew clean jar` nel Dev Container
 
 ## 3. Sample execution
 
-I due step `spark-submit` in YARN cluster mode avviano `mobility.MobilityApp` nelle modalità baseline e optimized. Gli export vengono scaricati in `outputs/aws/sample/` e le due history originali in `event_logs/aws/sample/`. Il notebook 05 conferma 15/15 confronti esatti tra sei implementazioni.
+I due step `spark-submit` con il JAR definitivo e `spark.mobility.validate=true` in YARN cluster mode avviano `mobility.MobilityApp` nelle modalità baseline e optimized. Gli export vengono scaricati in `outputs/aws/sample/` e le due history originali, esportate via `s3-dist-cp`, in `event_logs/aws/sample_2023/`. Il notebook 05 conferma 15/15 confronti esatti tra sei implementazioni.
 
 ## 4. Full-year benchmark
 

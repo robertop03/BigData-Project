@@ -1,7 +1,7 @@
 # NYC Mobility Analysis — AWS Deployment
 
 **Course:** Big Data (81932), University of Bologna — A.Y. 2026/27  
-**Execution date:** 15 December 2026  
+**Execution dates:** 15 December 2026 (full), 16 December 2026 (sample)  
 **Language:** English | [Italiano](ita/06_aws_deployment_IT.md)
 
 Operational guide to the Scala applications submitted to AWS Academy EMR. Run host commands in Git Bash from the repository root; run Gradle in the Dev Container. The sample and full benchmark both completed and their results and histories were retained. All commands are for reproduction, not required to inspect the saved results.
@@ -20,16 +20,16 @@ Use a globally unique bucket name if reproducing in another account. Create the 
 
 ```bash
 aws s3api create-bucket --bucket "$BUCKET"
-aws s3 sync datasets/sample/trips/ "s3://$BUCKET/datasets/sample/trips/" \
+aws s3 sync datasets/sample/trips/ "s3://$BUCKET/datasets/sample_2023/trips/" \
   --exclude "*" --include "*.parquet"
-aws s3 cp datasets/sample/taxi_zone_lookup.csv "s3://$BUCKET/datasets/sample/taxi_zone_lookup.csv"
+aws s3 cp datasets/sample/taxi_zone_lookup.csv "s3://$BUCKET/datasets/sample_2023/taxi_zone_lookup.csv"
 aws s3 cp datasets/lookup/taxi_zone_lookup.csv "s3://$BUCKET/datasets/lookup/taxi_zone_lookup.csv"
 aws s3 sync datasets/raw/ "s3://$BUCKET/datasets/raw/" \
   --exclude "*" --include "fhvhv_tripdata_2023-*.parquet"
 aws s3api put-object --bucket "$BUCKET" --key log/
 ```
 
-The benchmark uses 5.82 GB of 2023 data. The original upload also contained 2024 development inventory files; those are not passed to the full benchmark. The sample includes January and July of 2023 and 2024 and occupies 6.77 MB locally.
+The benchmark uses 5.82 GB of 2023 data. The sample includes January and July of 2023 and occupies 3.17 MB locally.
 
 ## 2. Build and create cluster
 
@@ -42,7 +42,7 @@ In the Dev Container, build the JAR using the course Gradle configuration (Spark
 On the host:
 
 ```bash
-aws s3 cp build/libs/BigDataProject.jar "s3://$BUCKET/jars/BigDataProject.jar"
+aws s3 cp build/libs/BigDataProject.jar "s3://$BUCKET/jars/BigDataProject-benchmark-ser.jar"
 ```
 
 Use an existing EC2 key pair in the region. If none exists, choose an unused key-pair name, create it once with the following command and keep the downloaded key private. Do not overwrite an existing key file.
@@ -69,6 +69,7 @@ CLUSTER_ID=$(aws emr create-cluster \
     InstanceGroupType=CORE,InstanceCount=2,InstanceType=$INSTANCE_TYPE \
   --service-role EMR_DefaultRole \
   --ec2-attributes InstanceProfile=EMR_EC2_DefaultRole,KeyName="$KEY_NAME" \
+  --step-concurrency-level 1 \
   --region us-east-1 --query 'ClusterId' --output text)
 ```
 
@@ -86,11 +87,12 @@ for MODE in baseline optimized; do
     \"ActionOnFailure\":\"CANCEL_AND_WAIT\",
     \"Jar\":\"command-runner.jar\",
     \"Args\":[\"spark-submit\",\"--master\",\"yarn\",\"--deploy-mode\",\"cluster\",
+      \"--conf\",\"spark.mobility.validate=true\",
       \"--class\",\"mobility.MobilityApp\",
-      \"s3://$BUCKET/jars/BigDataProject.jar\",\"$MODE\",
-      \"s3://$BUCKET/outputs/sample\",
-      \"s3://$BUCKET/datasets/sample/taxi_zone_lookup.csv\",
-      \"s3://$BUCKET/datasets/sample/trips/\"]
+      \"s3://$BUCKET/jars/BigDataProject-benchmark-ser.jar\",\"$MODE\",
+      \"s3://$BUCKET/outputs/sample_2023\",
+      \"s3://$BUCKET/datasets/sample_2023/taxi_zone_lookup.csv\",
+      \"s3://$BUCKET/datasets/sample_2023/trips/\"]
   }]" || break
 done
 ```
@@ -98,10 +100,29 @@ done
 After both steps complete, retrieve the outputs:
 
 ```bash
-aws s3 sync "s3://$BUCKET/outputs/sample/" outputs/aws/sample/
+aws s3 sync "s3://$BUCKET/outputs/sample_2023/" outputs/aws/sample/
 ```
 
-Download the two original application histories from the Spark History Server and place the ZIP files in `event_logs/aws/sample/`. Notebook 05 verifies the six sample implementations (15/15 exact comparisons); notebook 06 analyzes the histories.
+Export the original histories using a dedicated step:
+
+```bash
+aws emr add-steps --cluster-id "$CLUSTER_ID" --steps "[{
+  \"Name\":\"Export Sample 2023 Spark Event Logs\",
+  \"Type\":\"CUSTOM_JAR\",
+  \"ActionOnFailure\":\"CONTINUE\",
+  \"Jar\":\"command-runner.jar\",
+  \"Args\":[\"s3-dist-cp\",\"--src=hdfs:///var/log/spark/apps/\",
+    \"--dest=s3://$BUCKET/event_logs/sample_2023/\"]
+}]"
+```
+
+After `COMPLETED`:
+
+```bash
+aws s3 sync "s3://$BUCKET/event_logs/sample_2023/" event_logs/aws/sample_2023/
+```
+
+Notebook 05 verifies the six implementations (15/15 exact comparisons); notebook 06 analyzes the histories.
 
 ## 4. Full-year benchmark
 
@@ -175,7 +196,7 @@ After this export step is COMPLETED:
 aws s3 sync "s3://$BUCKET/event_logs/full_2023_xl/" event_logs/aws/full_2023_xl/
 ```
 
-Keep these original directories and the sample ZIP histories. The four original event segments were also losslessly converted to portable ZIP DEFLATE (JSON Lines with a SHA-256 manifest) in `event_logs/aws/spark_events_portable.zip`. Notebook 06 reads this derived archive without Zstandard; retain it together with the original histories.
+Keep these original directories and the sample rolling histories. The four original event segments were also losslessly converted to portable ZIP DEFLATE (JSON Lines with a SHA-256 manifest) in `event_logs/aws/spark_events_portable.zip`. Notebook 06 reads this derived archive without Zstandard; retain it together with the original histories.
 
 Download the two compact optimized aggregates used by notebook 07 to the expected flattened local paths:
 

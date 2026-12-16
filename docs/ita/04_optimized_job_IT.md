@@ -4,7 +4,7 @@
 **Notebook di riferimento:** [`04_optimized_job.ipynb`](../../src/main/python/04_optimized_job.ipynb)  
 **Fase precedente:** [Baseline Job](03_baseline_job_IT.md)  
 **Lingua:** Italiano | [English](../04_optimized_job.md)  
-**Stato:** Implementato; validazione aggregata ed equivalenza esatta degli output sul sample confermate (15 dicembre 2026). Validazione full e valutazione prestazionale AWS completate.
+**Stato:** Implementato; validazione aggregata ed equivalenza esatta degli output sul sample confermate (16 dicembre 2026). Validazione full e valutazione prestazionale AWS completate.
 
 ## 1. Obiettivi e ambito
 
@@ -14,13 +14,13 @@ Il documento si concentra sulle differenze implementative. Le definizioni degli 
 
 ## 2. Input e ambiente di esecuzione
 
-Entrambi i job utilizzano lo stesso sample di 153.410 corse (gennaio e luglio 2023/2024, 6,77 MB inclusi lookup e file ausiliari), il lookup geografico di 265 record e cinque attributi delle corse. Il sample è distinto dal benchmark completo, che comprende gennaio–dicembre 2023 (5,82 GB). Il Dev Container locale esegue Spark 4.2.0 con `local[4]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configura otto partizioni per le operazioni per chiave dell'optimized (due per thread di elaborazione), seguendo la regola empirica del Lab 102, slide 50. È una configurazione iniziale di sviluppo, non un optimum dimostrato sperimentalmente.
+Entrambi i job utilizzano lo stesso sample di 75.631 corse (gennaio e luglio 2023, 3,17 MB inclusi lookup e file ausiliari), il lookup geografico di 265 record e cinque attributi delle corse. Il sample è distinto dal benchmark completo, che comprende gennaio–dicembre 2023 (5,82 GB). Il Dev Container locale esegue Spark 4.2.0 con `local[1]`. `NUM_PARTITIONS = sc.defaultParallelism * 2` configura due partizioni per le operazioni per chiave dell'optimized (due per thread di elaborazione), seguendo la regola empirica del Lab 102, slide 50. È una configurazione iniziale di sviluppo, non un optimum dimostrato sperimentalmente.
 
 ## 3. Implementazione e risultati
 
 ### 3.1 Parte 1 — Setup and Data Preparation (celle 1–4)
 
-Le celle 1–3 mantengono la proiezione degli input e il controllo di univocità degli ID geografici del baseline, aggiungendo la configurazione delle partizioni e l'import di `StorageLevel`. La cella 4 applica `persist()` con `MEMORY_AND_DISK` a `valid_trips_rdd` dopo il filtro invariato. La successiva `count()` materializza l'RDD; tutte le 153.410 corse superano il filtro.
+Le celle 1–3 mantengono la proiezione degli input e il controllo di univocità degli ID geografici del baseline, aggiungendo la configurazione delle partizioni e l'import di `StorageLevel`. La cella 4 applica `persist()` con `MEMORY_AND_DISK` a `valid_trips_rdd` dopo il filtro invariato. La successiva `count()` materializza l'RDD; tutte le 75.631 corse superano il filtro.
 
 La persistenza permette di riutilizzare i record filtrati nell'aggregazione dei flussi, delle tratte e nelle validazioni senza ripetere le trasformazioni a monte finché le partizioni persistenti sono disponibili. Il livello scelto consente di utilizzare il disco quando la memoria non è sufficiente. La persistenza è lazy e comporta un costo in termini di risorse (Lab 102, slide 77–79).
 
@@ -39,10 +39,10 @@ La cella 7 usa `mapValues()` per ricavare `(pickups, dropoffs, dropoffs - pickup
 
 | Indicatore | Baseline | Optimized |
 |---|---:|---:|
-| Gruppi di partenza | 20.923 | 20.923 |
-| Gruppi di arrivo | 21.034 | 21.034 |
-| Gruppi di mobilità | 22.727 | 22.727 |
-| Partenze / arrivi | 153.410 ciascuno | 153.410 ciascuno |
+| Gruppi di partenza | 10.417 | 10.417 |
+| Gruppi di arrivo | 10.483 | 10.483 |
+| Gruppi di mobilità | 11.343 | 11.343 |
+| Partenze / arrivi | 75.631 ciascuno | 75.631 ciascuno |
 | Net flow globale | 0 | 0 |
 | Gruppi di mobilità non validi | 0 | 0 |
 | Dipendenze di shuffle dei flussi | 2 | 1 |
@@ -51,17 +51,17 @@ La cella 7 usa `mapValues()` per ricavare `(pickups, dropoffs, dropoffs - pickup
 
 La cella 9 sostituisce `groupByKey()` con `reduceByKey(merge_route_statistics, ...)`. Ogni corsa inizializza `(1, duration, duration, duration)` per la chiave OD originale. Il merge somma conteggi e durate e combina minimi/massimi. È così possibile calcolare statistiche parziali prima dello shuffle, senza conservare le singole durate. La struttura dell'output `(count, total_duration, min_duration, max_duration)` rimane invariata.
 
-La sostituzione conserva uno shuffle. Sul sample, 153.410 corse formano 136.621 gruppi (1,12 corse per gruppo in media): le opportunità di aggregazione sono quindi limitate e le tuple intermedie più grandi potrebbero compensare i risparmi. Il volume dello shuffle deve essere misurato, non assunto in diminuzione.
+La sostituzione conserva uno shuffle. Sul sample, 75.631 corse formano 67.469 gruppi (1,12 corse per gruppo in media): le opportunità di aggregazione sono quindi limitate e le tuple intermedie più grandi potrebbero compensare i risparmi. Il volume dello shuffle deve essere misurato, non assunto in diminuzione.
 
-La cella 10 conserva i controlli espliciti del baseline. Entrambi i totali delle durate valgono 174.940.270 secondi, il numero di corse è conservato e non risultano gruppi di tratte non validi.
+La cella 10 conserva i controlli espliciti del baseline. Entrambi i totali delle durate valgono 85.625.811 secondi, il numero di corse è conservato e non risultano gruppi di tratte non validi.
 
 ### 3.4 Parte 4 — Mobility Indicators Integration (celle 11–13)
 
-**Cella 11 — Partizionamento controllato.** Due join distribuiti associano ancora gli indicatori di mobilità di origine e destinazione. Entrambi specificano `numPartitions=NUM_PARTITIONS`; l'output ha otto partizioni invece delle dodici del baseline. `mapValues()` preserva il partitioner dei flussi, ma il re-keying delle tratte tramite `map()` non conserva il partitioner precedente. La lineage osservata contiene due shuffle di join; lo stesso numero di partizioni non elimina automaticamente la redistribuzione (Lab 102, slide 57–63). L'RDD di mobilità, più grande, non viene raccolto per il broadcast.
+**Cella 11 — Partizionamento controllato.** Due join distribuiti associano ancora gli indicatori di mobilità di origine e destinazione. Entrambi specificano `numPartitions=NUM_PARTITIONS`; l'output ha due partizioni invece delle tre del baseline. `mapValues()` preserva il partitioner dei flussi, ma il re-keying delle tratte tramite `map()` non conserva il partitioner precedente. La lineage osservata contiene due shuffle di join; lo stesso numero di partizioni non elimina automaticamente la redistribuzione (Lab 102, slide 57–63). L'RDD di mobilità, più grande, non viene raccolto per il broadcast.
 
 **Cella 12 — Arricchimento geografico tramite broadcast.** `zones_rdd.collectAsMap()` raccoglie soltanto i 265 record univoci del lookup. `sc.broadcast()` distribuisce il dizionario in sola lettura e `enrich_route()` recupera localmente le descrizioni dei due estremi tramite `.value`. Una sola trasformazione `map()` sostituisce due join distribuiti, eliminando due dipendenze di shuffle e conservando la struttura annidata dell'output. Tutti gli ID delle corse valide appartengono al lookup, quindi l'accesso diretto al dizionario è appropriato. Il broadcast richiede comunque la distribuzione dei dati, ma non uno shuffle delle tratte (Lab 102, slide 81–82).
 
-**Cella 13 — Aggregazione parziale per borough.** Si conserva la semantica di `create_borough_pair()` del baseline. `reduceByKey(merge_borough_statistics, ...)` somma conteggi, durate totali ed entrambi i numeratori del net flow pesato per il numero di corse, mantenendo gli estremi delle durate. La chiave per borough basata sulla partenza e tutte le sei componenti del valore rimangono invariate. Con 136.621 gruppi arricchiti aggregati in 2.535 gruppi finali (53,89 record in input per gruppo in media), questa fase offre un potenziale di aggregazione parziale superiore a quella OD, a seconda della distribuzione delle chiavi nelle partizioni.
+**Cella 13 — Aggregazione parziale per borough.** Si conserva la semantica di `create_borough_pair()` del baseline. `reduceByKey(merge_borough_statistics, ...)` somma conteggi, durate totali ed entrambi i numeratori del net flow pesato per il numero di corse, mantenendo gli estremi delle durate. La chiave per borough basata sulla partenza e tutte le sei componenti del valore rimangono invariate. Con 67.469 gruppi arricchiti aggregati in 1.276 gruppi finali (52,88 record in input per gruppo in media), questa fase offre un potenziale di aggregazione parziale superiore a quella OD, a seconda della distribuzione delle chiavi nelle partizioni.
 
 ### 3.5 Parte 5 — Results and Execution Analysis (celle 14–17)
 
@@ -69,14 +69,14 @@ La cella 10 conserva i controlli espliciti del baseline. Entrambi i totali delle
 
 | RDD | Gruppi | Corse | Durata (s) | Non validi |
 |---|---:|---:|---:|---:|
-| Route statistics | 136.621 | 153.410 | 174.940.270 | 0 |
-| Integrated routes | 136.621 | 153.410 | 174.940.270 | 0 |
-| Enriched routes | 136.621 | 153.410 | 174.940.270 | 0 |
-| Final mobility | 2.535 | 153.410 | 174.940.270 | 0 |
+| Route statistics | 67.469 | 75.631 | 85.625.811 | 0 |
+| Integrated routes | 67.469 | 75.631 | 85.625.811 | 0 |
+| Enriched routes | 67.469 | 75.631 | 85.625.811 | 0 |
+| Final mobility | 1.276 | 75.631 | 85.625.811 | 0 |
 
 Si osservano le stesse sette categorie geografiche, comprese EWR e N/A.
 
-**Cella 15:** le esportazioni distribuite in JSON Lines conservano il formato del baseline: `zone_mobility` (22.727 record), `enriched_routes` (136.621) e `final_mobility` (2.535). L'output salvato conferma il percorso `outputs/optimized/sample_20261215_103059_151634/` e il codice utilizza i job group `optimized_export_`. L'esecuzione baseline corrispondente è `outputs/baseline/sample_20261215_102811_265080/`. Il confronto indipendente dei file esportati ha confermato l'equivalenza esatta.
+**Cella 15:** le esportazioni distribuite in JSON Lines conservano il formato del baseline: `zone_mobility` (11.343 record), `enriched_routes` (67.469) e `final_mobility` (1.276). L'output salvato conferma il percorso `outputs/optimized/sample_20261216_093450_295482/` e il codice utilizza i job group `optimized_export_`. L'esecuzione baseline corrispondente è `outputs/baseline/sample_20261216_092958_703315/`. Il confronto indipendente dei file esportati ha confermato l'equivalenza esatta.
 
 **Cella 16:** stampa la lineage completa e il riepilogo delle partizioni; si veda la Sezione 4.
 
@@ -97,24 +97,24 @@ Le ultime lineage locali del baseline e dell'optimized esaminate contengono le s
 | Aggregazione finale | 73 | 54 |
 | **Totale** | **8** | **5** |
 
-La riduzione osservata è del **37,5%** nelle dipendenze di shuffle distinte della lineage finale, non nel tempo di esecuzione o nei byte trasferiti. Gli ID sono specifici dell'esecuzione. L'Application ID dell'optimized è `local-1797330639595`; la Spark UI era disponibile su `http://localhost:4040` durante l'esecuzione.
+La riduzione osservata è del **37,5%** nelle dipendenze di shuffle distinte della lineage finale, non nel tempo di esecuzione o nei byte trasferiti. Gli ID sono specifici dell'esecuzione. L'Application ID dell'optimized è `local-1797413574934`; la Spark UI era disponibile su `http://localhost:4040` durante l'esecuzione.
 
 | RDD | Partizioni baseline | Partizioni optimized |
 |---|---:|---:|
-| Input | 4 | 4 |
-| Mobility imbalance | 4 | 8 |
-| Route statistics | 4 | 8 |
-| Integrated routes | 12 | 8 |
-| Enriched routes | 16 | 8 |
-| Final mobility | 16 | 8 |
+| Input | 1 | 1 |
+| Mobility imbalance | 1 | 2 |
+| Route statistics | 1 | 2 |
+| Integrated routes | 3 | 2 |
+| Enriched routes | 5 | 2 |
+| Final mobility | 5 | 2 |
 
-Nella lineage dell'optimized i join presentano ancora union intermedie con sedici partizioni; i loro output ne hanno otto. Un numero inferiore di partizioni non implica necessariamente prestazioni migliori. Parallelismo e dimensione dei task vanno valutati su AWS.
+Nella lineage dell'optimized i join presentano ancora union intermedie con quattro partizioni; i loro output ne hanno due. Un numero inferiore di partizioni non implica necessariamente prestazioni migliori. Parallelismo e dimensione dei task vanno valutati su AWS.
 
-La lineage dell'optimized mostra entrambi gli RDD interamente in cache al momento dell'ispezione: `valid_trips_rdd` (2,9 MiB) e `mobility_imbalance_rdd` (192,2 KiB), rispettivamente quattro e otto partizioni persistenti e occupazione su disco nulla. Questi valori misurano i blocchi in cache, non la memoria totale dell'applicazione o lo spill dello shuffle.
+La lineage dell'optimized mostra entrambi gli RDD interamente in cache al momento dell'ispezione: `valid_trips_rdd` (1474,4 KiB) e `mobility_imbalance_rdd` (90,6 KiB), rispettivamente una e due partizioni persistenti e occupazione su disco nulla. Questi valori misurano i blocchi in cache, non la memoria totale dell'applicazione o lo spill dello shuffle.
 
 ## 5. Validazione e deployment AWS
 
-I controlli aggregati coincidono con quelli del baseline. Il confronto indipendente dei tre dataset esportati il 15 dicembre conferma l'equivalenza esatta, indipendentemente dall'ordine dei record e dal numero di file; si veda [Results Validation](05_results_validation_IT.md).
+I controlli aggregati coincidono con quelli del baseline. Il confronto indipendente dei tre dataset esportati il 16 dicembre conferma l'equivalenza esatta, indipendentemente dall'ordine dei record e dal numero di file; si veda [Results Validation](05_results_validation_IT.md).
 
 ### Deployment Scala
 
