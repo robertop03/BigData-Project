@@ -119,7 +119,7 @@ Prerequisites: Docker and VS Code with the Dev Containers extension.
 
 1. Open the repository in VS Code and select **Dev Containers: Reopen in Container**. The project is mounted at `/workspace`.
 2. Open the notebooks in `src/main/python/` using the container's Python kernel.
-3. Run `01_data_understanding.ipynb` to explore January 2024 as a separate development and data-quality check. Missing source files are downloaded automatically.
+3. Run `01_data_understanding.ipynb` to explore the complete January 2023 monthly file as a data-quality check within the benchmark year. Missing source files are downloaded automatically.
 4. Run `02_sample_preparation.ipynb` to check source metadata and validate or generate the development sample. The full download and schema validation are optional (`DOWNLOAD_FULL_DATASET = True`). The 2023 subset is the input for the full benchmark. Selected monthly files and lookup are downloaded if needed; the existing sample is reused.
 5. Run `03_baseline_job.ipynb` to execute and validate the baseline on the sample. The three JSON Lines outputs are written under `outputs/baseline/sample_<run_id>/`.
 6. Run `04_optimized_job.ipynb` to generate the optimized outputs under `outputs/optimized/sample_<run_id>/`.
