@@ -4,7 +4,7 @@
 **Companion notebook:** [`03_baseline_job.ipynb`](../src/main/python/03_baseline_job.ipynb)  
 **Previous phase:** [Sample Preparation](02_sample_preparation.md)  
 **Language:** English | [Italiano](ita/03_baseline_job_IT.md)  
-**Status:** Baseline completed locally and on AWS; exact sample and full-output validation passed (16 December 2026).
+**Status:** Baseline completed locally and on AWS. The latest local run passed internal validation; prior exact sample and full-output comparisons passed (16 December 2026).
 
 ## 1. Purpose and scope
 
@@ -21,27 +21,25 @@ The sample contains 75,631 trips from January and July of 2023 (3.17 MB overall)
 
 ## 3. Implementation and results
 
-### 3.1 Part 1 — Setup and Data Preparation (cells 1–4)
+### 3.1 Setup and Data Preparation (cells 1–2)
 
-- **Cell 1:** initializes `SparkSession` and `SparkContext` with `local[1]` (one local task thread, not a distributed cluster).
-- **Cell 2:** reads Parquet and projects five attributes before converting to `trips_rdd`: `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`. The unused `trip_miles` has been removed. The count is stored in `total_trips` and reused in cell 4. Result: 75,631 records and one input partition.
-- **Cell 3:** reads the CSV with `sc.textFile()` and `mapPartitions()` using `csv.reader`. `zones_rdd` contains `(LocationID, (Borough, Zone, ServiceZone))`. The 265 IDs are collected into a list and a set; an assertion verifies uniqueness before the joins. No distributed `distinct()` is needed for this check.
-- **Cell 4:** applies `filter(is_valid_trip)` using the same cleaning rules as Data Understanding: non-null timestamps and duration, positive duration, dropoff not before pickup, both IDs in the lookup. An assertion requires a non-empty valid subset. All 75,631 sampled trips pass; zero are removed. Distance, duplicates, maximum duration and exact timestamp-duration agreement are not filtering criteria.
+- **Cell 1:** initializes Spark with `local[1]` (one local task thread), reads Parquet and projects five attributes (`pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_time`) before converting to an RDD. Loads the CSV lookup with `sc.textFile()` and `mapPartitions(csv.reader)`. The 265 geographic IDs are collected and validated as non-empty and unique. Result: 75,631 trips, one input partition.
+- **Cell 2:** `filter(is_valid_trip)` applies the Data Understanding cleaning rules: non-null timestamps and duration, positive duration, dropoff not before pickup, and both IDs in the lookup. All 75,631 sampled trips pass; zero are removed. Distance, duplicates, maximum duration and exact timestamp-duration agreement are not filtering criteria.
 
-### 3.2 Part 2 — Zone Mobility Flow Analysis (cells 5–8)
+### 3.2 Zone Mobility Flow Analysis (cell 3)
 
-**Cells 5–6:** `mobility_key()` creates `(year, month, hour, location_id)`. Each valid trip emits a pickup pair using its departure timestamp and origin, and a dropoff pair using its arrival timestamp and destination, in separate RDDs. Both counts are computed with `groupByKey().mapValues(sum)` (equivalently, summing the grouped values with a lambda). The day is intentionally omitted: counts cover a given hour of day across the month, not an individual date or a daily average.
+**Cell 3:** `mobility_key()` creates `(year, month, hour, location_id)`. Each valid trip emits a pickup pair using its departure timestamp and origin, and a dropoff pair using its arrival timestamp and destination, in separate RDDs. Both counts are computed with `groupByKey().mapValues(sum)` (equivalently, summing the grouped values with a lambda). The day is intentionally omitted: counts cover a given hour of day across the month, not an individual date or a daily average.
 
-**Cell 7:** `fullOuterJoin()` combines the counts while retaining pickup-only and dropoff-only keys. Missing counts become zero, and `mapValues(calculate_imbalance)` produces `mobility_imbalance_rdd`:
+`fullOuterJoin()` combines the counts while retaining pickup-only and dropoff-only keys. Missing counts become zero, and `mapValues(calculate_imbalance)` produces `mobility_imbalance_rdd`:
 
 ```text
 ((year, month, hour, location_id), (pickups, dropoffs, net_flow))
 net_flow = dropoffs - pickups
 ```
 
-A positive value means more arrivals than departures; a negative value means the reverse. Example: `((2023, 7, 0, 230), (23, 17, -6))` represents a negative balance of six sampled trips.
+A positive value means more arrivals than departures; a negative value means the reverse. 
 
-**Cell 8:** `summarize_flow()` maps each group to seven counters. A single `fold()` sums them element by element, replacing separate group counts and global sums. Assertions check conservation and reject groups with negative counts, zero combined volume or inconsistent net flow.
+**Validation (cell 8):** `summarize_flow()` maps each group to seven counters. A single `fold()` sums them element by element, replacing separate group counts and global sums. Assertions check conservation and reject groups with negative counts, zero combined volume or inconsistent net flow.
 
 | Validation metric | Result |
 |---|---:|
@@ -54,39 +52,39 @@ A positive value means more arrivals than departures; a negative value means the
 
 The union contains 860 pickup-only and 926 dropoff-only keys; an inner join would lose these 1,786 groups. All assertions passed.
 
-### 3.3 Part 3 — Origin-Destination Analysis (cells 9–10)
+### 3.3 Origin-Destination Analysis (cell 4)
 
-**Cell 9:** `route_pairs_rdd` associates each pair of endpoint mobility keys with its recorded duration. `groupByKey().mapValues(calculate_route_statistics)` builds `route_stats_rdd`:
+**Cell 4:** `route_pairs_rdd` associates each pair of endpoint mobility keys with its recorded duration. `groupByKey().mapValues(calculate_route_statistics)` builds `route_stats_rdd`:
 
 ```text
 ((origin_key, destination_key),
  (count, total_duration, min_duration, max_duration))
 ```
 
-Both endpoints retain their own month and hour, allowing trips across temporal boundaries. The mean is derived as `total_duration / count`, rather than averaging averages. For example, the July 2023 route from zone 188 to zone 76 at hour 0 has `(3, 3751, 1066, 1355)`, corresponding to a mean duration of 20.84 minutes.
+Both endpoints retain their own month and hour, allowing trips across temporal boundaries. The mean is derived as `total_duration / count`, rather than averaging averages.
 
-**Cell 10:** the original, explicit validation is retained for readability. Separate `sum()` actions compare trip counts and duration totals; a `filter().count()` checks each group satisfies `count > 0`, `0 < min_duration <= max_duration` and `count * min_duration <= total_duration <= count * max_duration`.
+**Validation (cell 8):** the shared `summarize_statistics()` function verifies trip counts, duration totals and each group’s duration bounds (`count > 0`, `0 < min_duration <= max_duration`, and `count * min_duration <= total_duration <= count * max_duration`) in a single fold per RDD.
 
-**Result:** 75,631 aggregated trips, 85,625,811 seconds of duration both before and after aggregation, and zero invalid groups. All assertions passed. The number of route groups (67,469) is reported in cell 14.
+**Result:** 75,631 aggregated trips, 85,625,811 seconds of duration both before and after aggregation, and zero invalid groups. All assertions passed. The number of route groups (67,469) is reported in cell 8.
 
-### 3.4 Part 4 — Mobility Indicators Integration (cells 11–13)
+### 3.4 Mobility Integration, Geographic Enrichment and Borough Aggregation (cells 5–7)
 
-**Cell 11:** routes are re-keyed first by origin and then by destination mobility key. Two inner joins attach the corresponding zone indicators. The original route key is restored in `route_mobility_rdd`:
+**Cell 5:** routes are re-keyed first by origin and then by destination mobility key. Two inner joins attach the corresponding zone indicators. The original route key is restored in `route_mobility_rdd`:
 
 ```text
 ((origin_key, destination_key), (stats, origin_flow, destination_flow))
 ```
 
-The flows describe all observed trips in the endpoint zone and time category, not just trips on the particular route. The explicit intermediate count is retained: 67,469 integrated groups.
+The flows describe all observed trips in the endpoint zone and time category, not just trips on the particular route. Cell 8 confirms 67,469 integrated groups.
 
-**Cell 12:** two joins on the endpoint location IDs attach geographic metadata. Lookup uniqueness has already been checked in cell 3. `enriched_routes_rdd` has the structure:
+**Cell 6:** two joins on the endpoint location IDs attach geographic metadata. Lookup uniqueness has already been checked in cell 1. `enriched_routes_rdd` has the structure:
 
 ```text
 ((origin_key, destination_key),
  ((stats, origin_flow, destination_flow), origin_geo, destination_geo))
 ```
 
-**Cell 13:** `create_borough_pair()` groups routes by departure period and origin/destination borough. `groupByKey().mapValues(calculate_borough_statistics)` creates `final_mobility_rdd`:
+**Cell 7:** `create_borough_pair()` groups routes by departure period and origin/destination borough. `groupByKey().mapValues(calculate_borough_statistics)` creates `final_mobility_rdd`:
 
 ```text
 ((year, month, hour, origin_borough, destination_borough),
@@ -104,11 +102,9 @@ mean_destination_net_flow = weighted_destination_net_flow / total_count
 
 The weighted indicators describe the balance of the zones associated with the trips, not the overall borough balance or vehicle availability. Destination flow refers to the arrival period even though the final key uses departure time. Integer numerators preserve exact aggregation.
 
-Example from the output: January 2023, hour 23, Manhattan → Manhattan: 484 trips, 373,843 seconds, mean duration 12.87 minutes, weighted mean origin/destination net flows −5.44 and −1.12. These sample observations are descriptive, not causal findings.
+### 3.5 Results and Execution Analysis (cells 8–11)
 
-### 3.5 Part 5 — Results and Execution Analysis (cells 14–17)
-
-**Cell 14:** `summarize_statistics()` is defined here, independently of cell 10. A `map()` and `fold()` summarize each of the four RDDs. Assertions check total conservation, valid duration bounds and unchanged route cardinality across joins.
+**Cell 8:** `summarize_flow()` and `summarize_statistics()` validate flows and statistics. A shared `add_counters()` combines counters element by element with `fold()` for each RDD. Assertions check total conservation, valid duration bounds and unchanged route cardinality across joins.
 
 | RDD | Groups | Trips | Duration (s) | Invalid |
 |---|---:|---:|---:|---:|
@@ -117,9 +113,9 @@ Example from the output: January 2023, hour 23, Manhattan → Manhattan: 484 tri
 | Enriched routes | 67,469 | 75,631 | 85,625,811 | 0 |
 | Final mobility | 1,276 | 75,631 | 85,625,811 | 0 |
 
-All assertions passed. The observed categories are the five NYC boroughs, EWR (Newark Airport, ID 1) and N/A (Outside of NYC, ID 265). ID 264 is labeled Unknown in the lookup and is not among the observed final categories. Special categories remain included but should be distinguished in the analysis.
+All assertions passed in the latest run. Geographic categories are analyzed separately in the mobility analysis notebook.
 
-**Cell 15:** `json.dumps()` and `saveAsTextFile()` export JSON Lines without collecting the full RDD on the driver. Each export is labeled with a job group, cleared afterwards through `setLocalProperty()`. The latest saved output confirms successful exports to `outputs/baseline/sample_20261216_092958_703315/`:
+**Cell 9:** `json.dumps()` and `saveAsTextFile()` export JSON Lines without collecting the full RDD on the driver. Each export is labeled with a job group, cleared afterwards through `setLocalProperty()`. The latest saved output confirms successful exports to `outputs/baseline/sample_20261216_135215_394096/`:
 
 | Output | Expected records from validated RDDs |
 |---|---:|
@@ -127,27 +123,27 @@ All assertions passed. The observed categories are the five NYC boroughs, EWR (N
 | `enriched_routes` | 67,469 |
 | `final_mobility` | 1,276 |
 
-**Cell 16:** prints the full `toDebugString()` lineage and execution summary in the notebook. Eight distinct non-sort shuffle dependencies were observed:
+**Cell 10:** prints the full `toDebugString()` lineage and execution summary in the notebook. Eight distinct non-sort shuffle dependencies were observed:
 
 | ShuffledRDD ID | Operation | Cell |
 |---:|---|---:|
-| 18 | Pickup aggregation | 5 |
-| 23 | Dropoff aggregation | 6 |
-| 33 | OD aggregation | 9 |
-| 45 | Origin mobility join | 11 |
-| 52 | Destination mobility join | 11 |
-| 61 | Origin geographic join | 12 |
-| 68 | Destination geographic join | 12 |
-| 73 | Final aggregation | 13 |
+| 15 | Pickup aggregation | 3 |
+| 19 | Dropoff aggregation | 3 |
+| 26 | OD aggregation | 4 |
+| 33 | Origin mobility join | 5 |
+| 40 | Destination mobility join | 5 |
+| 47 | Origin geographic join | 6 |
+| 54 | Destination geographic join | 6 |
+| 58 | Final aggregation | 7 |
 
-The `fullOuterJoin()` introduces no additional shuffle in this run (`PartitionerAwareUnionRDD[28]`), consistent with compatible partitioners (Lab 102, slides 58–61). Input, mobility and route statistics have one partition; integrated routes have three (from the lineage), and enriched and final RDDs have five. The application ID is `local-1797413243842`; Spark UI was available at `http://localhost:4040`. IDs are run-specific, and the final lineage excludes unrelated diagnostic actions.
+The `fullOuterJoin()` introduces no additional shuffle in this run (`PartitionerAwareUnionRDD[23]`), consistent with compatible partitioners (Lab 102, slides 58–61). Input, mobility and route statistics have one partition; integrated routes have three, and enriched and final RDDs have five. The application ID is `local-1797429119539`; Spark UI was available at `http://localhost:4040`. IDs are run-specific, and the final lineage excludes unrelated diagnostic actions.
 
-**Cell 17:** `spark.stop()` completed successfully. All 17 code cells have consecutive execution counts (1–17) and saved outputs, with no error output.
+**Cell 11:** `spark.stop()` completed successfully. All 11 code cells have consecutive execution counts (1–11), with no errors; transformation-only cells need not print outputs.
 
 ## 4. Technical considerations and next steps
 
 The pipeline retains four `groupByKey()` aggregations and four distributed joins that cause shuffles. There is no explicit persistence or broadcast in the baseline. Candidate optimizations include partial aggregation, combining pickup/dropoff aggregation, compatible partitioners, broadcasting the small geographic lookup and selective persistence (Labs 101–102). The implemented strategy and structural effects are described in [Optimized Job](04_optimized_job.md); the measured effects are reported in [Performance Analysis](06_performance_analysis.md).
 
-The revised notebook reduces diagnostic actions without changing the analytical computation. Internal validation confirms totals and bounds. An independent comparison of the three 16 December exports also confirms exact equality of all 80,088 key-value pairs against the optimized version; see [Results Validation](05_results_validation.md).
+The notebook consolidates diagnostic actions without changing the analytical computation. Internal validation confirms the same totals and bounds as before, and the final lineage still has eight distinct shuffle dependencies. The previous exact comparison of 80,088 key-value pairs against the optimized version passed; the latest local exports should be compared by rerunning [Results Validation](05_results_validation.md). The AWS Scala executables and recorded benchmark results are unchanged.
 
 The eight lineage dependencies are not timing measurements. The full 2023 Scala baseline and optimized applications have now completed on the same `m4.xlarge` cluster with the same submitted resource settings. The distributed [results validation](05_results_validation.md) confirms exact equality of all three full outputs. The [AWS histories](06_performance_analysis.md) show a baseline application duration of 1,737.326 s versus 1,038.710 s for optimized (1.67× speedup). The [mobility analysis](07_mobility_analysis.md) interprets the validated outputs. The local Spark UI snapshot is not the history of the AWS run.
