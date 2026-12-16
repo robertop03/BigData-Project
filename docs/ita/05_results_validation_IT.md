@@ -7,7 +7,7 @@
 
 ## 1. Obiettivo e metodo
 
-Verificare l'uguaglianza esatta degli output di baseline e optimized, come richiesto dalle [istruzioni del progetto d'esame](../../readmes/project.md). Il notebook usa cinque celle Python per il confronto del sample e una sesta per verificare il report della validazione distribuita del full dataset. Non richiede una sessione Spark locale.
+Verificare l'uguaglianza esatta degli output di baseline e optimized, come richiesto dalle [istruzioni del progetto d'esame](../../readmes/project.md). Il notebook usa quattro celle Python: selezione delle esecuzioni, lettura e normalizzazione dei JSON Lines, confronto esatto del sample e controllo del report di validazione distribuita del full dataset. Non richiede una sessione Spark locale.
 
 Il notebook seleziona l'ultima directory `sample_*` o `run_*` di ciascuna implementazione, verifica `_SUCCESS` per ciascun output, legge tutti i file `part-*`, interpreta JSON Lines e normalizza ricorsivamente le tuple Scala (`_1`, `_2`, …) nella stessa rappresentazione delle liste Python. Le chiavi duplicate vengono rifiutate. Ogni confronto rispetto a Python Baseline verifica cardinalità attese, chiavi mancanti e aggiuntive e uguaglianza esatta dei valori, indipendentemente da ordine e partizionamento.
 
@@ -15,8 +15,8 @@ Il notebook seleziona l'ultima directory `sample_*` o `run_*` di ciascuna implem
 
 | Implementazione | Directory dell'esecuzione |
 |---|---|
-| Python Baseline | `sample_20261216_092958_703315` |
-| Python Optimized | `sample_20261216_093450_295482` |
+| Python Baseline | `sample_20261216_135215_394096` |
+| Python Optimized | `sample_20261216_140909_775852` |
 | Scala Baseline — locale | `run_20261216_094339_584285` |
 | Scala Optimized — locale | `run_20261216_094620_930014` |
 | Scala Baseline — AWS | `run_20261216_101025_872304` |
@@ -31,7 +31,7 @@ Il notebook seleziona l'ultima directory `sample_*` o `run_*` di ciascuna implem
 | `final_mobility` | 1.276 | 5/5 | 0 / 0 | 0 |
 | **Totale** | **80.088** | **15/15** | **0 / 0** | **0** |
 
-Il notebook eseguito conferma il superamento di tutti i 15 confronti (cinque candidati rispetto a Python Baseline per ciascuno dei tre dataset), per un totale di 400.440 confronti chiave-valore dei candidati. Il sample comune è il sottoinsieme fisso di sviluppo di 75.631 corse del 2023. I test verificano l'equivalenza su questo sample, non sull'intero anno.
+L’ultima esecuzione, che include i nuovi export Python di baseline e optimized, conferma il superamento di tutti i 15 confronti (cinque candidati rispetto a Python Baseline per ciascuno dei tre dataset), per un totale di 400.440 confronti chiave-valore dei candidati. Il sample comune è il sottoinsieme fisso di sviluppo di 75.631 corse del 2023. I test verificano l'equivalenza su questo sample, non sull'intero anno.
 
 ## 4. Validazione dei risultati full (AWS)
 

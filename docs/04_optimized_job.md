@@ -4,7 +4,7 @@
 **Companion notebook:** [`04_optimized_job.ipynb`](../src/main/python/04_optimized_job.ipynb)  
 **Previous phase:** [Baseline Job](03_baseline_job.md)  
 **Language:** English | [Italiano](ita/04_optimized_job_IT.md)  
-**Status:** Implemented; the latest local aggregate validation passed. Prior exact sample and full-output equivalence and AWS performance evaluation completed (16 December 2026).
+**Status:** Implemented; the latest local aggregate and exact sample validation passed. Full-output equivalence and AWS performance evaluation completed (16 December 2026).
 
 ## 1. Purpose and scope
 
@@ -76,7 +76,7 @@ Cell 8 consolidates the same count, duration and bounds checks as the baseline i
 
 Geographic categories are analyzed separately in the mobility analysis notebook.
 
-**Cell 9:** distributed JSON Lines exports retain the baseline format: `zone_mobility` (11,343 records), `enriched_routes` (67,469) and `final_mobility` (1,276). The saved output confirms the path `outputs/optimized/sample_20261216_140909_775852/`, and the code uses `optimized_export_` job groups. The corresponding baseline run is `outputs/baseline/sample_20261216_135215_394096/`. Both latest local applications passed aggregate validation; rerun notebook 05 to compare these exact exports.
+**Cell 9:** distributed JSON Lines exports retain the baseline format: `zone_mobility` (11,343 records), `enriched_routes` (67,469) and `final_mobility` (1,276). The saved output confirms the path `outputs/optimized/sample_20261216_140909_775852/`, and the code uses `optimized_export_` job groups. The corresponding baseline run is `outputs/baseline/sample_20261216_135215_394096/`. Both latest local applications passed aggregate validation and exact comparison of these exports in notebook 05.
 
 **Cell 10:** prints the full lineage and partition summary; see Section 4.
 
@@ -114,7 +114,7 @@ The optimized lineage shows both persisted RDDs fully cached at inspection time:
 
 ## 5. Validation and AWS deployment
 
-The latest aggregate checks agree with the baseline, and the final lineages still contain eight and five distinct shuffle dependencies. The previous independent comparison of sample exports confirmed exact equivalence, independently of record order and file count. Rerun [Results Validation](05_results_validation.md) for the latest local exports. The Scala implementation and AWS benchmark are unchanged.
+The latest aggregate checks agree with the baseline, and the final lineages still contain eight and five distinct shuffle dependencies. The independent comparison of the latest sample exports confirmed exact equivalence, independently of record order and file count; see [Results Validation](05_results_validation.md). The Scala implementation and AWS benchmark are unchanged.
 
 ### Scala deployment
 

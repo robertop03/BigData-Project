@@ -4,7 +4,7 @@
 **Notebook di riferimento:** [`04_optimized_job.ipynb`](../../src/main/python/04_optimized_job.ipynb)  
 **Fase precedente:** [Baseline Job](03_baseline_job_IT.md)  
 **Lingua:** Italiano | [English](../04_optimized_job.md)  
-**Stato:** Implementato; l’ultima validazione aggregata locale è stata superata. I precedenti confronti esatti del sample e del full e la valutazione prestazionale AWS sono stati completati (16 dicembre 2026).
+**Stato:** Implementato; l’ultima validazione aggregata locale e il confronto esatto del sample sono stati superati. Validazione full e valutazione prestazionale AWS completate (16 dicembre 2026).
 
 ## 1. Obiettivi e ambito
 
@@ -76,7 +76,7 @@ La cella 8 accorpa gli stessi controlli del baseline su conteggi, durate e limit
 
 Le categorie geografiche vengono analizzate separatamente nel notebook dedicato alla mobilità.
 
-**Cella 9:** le esportazioni distribuite in JSON Lines conservano il formato del baseline: `zone_mobility` (11.343 record), `enriched_routes` (67.469) e `final_mobility` (1.276). L'output salvato conferma il percorso `outputs/optimized/sample_20261216_140909_775852/` e il codice utilizza i job group `optimized_export_`. L'esecuzione baseline corrispondente è `outputs/baseline/sample_20261216_135215_394096/`. Entrambe le ultime applicazioni locali hanno superato la validazione aggregata; per confrontare esattamente questi export occorre rieseguire il notebook 05.
+**Cella 9:** le esportazioni distribuite in JSON Lines conservano il formato del baseline: `zone_mobility` (11.343 record), `enriched_routes` (67.469) e `final_mobility` (1.276). L'output salvato conferma il percorso `outputs/optimized/sample_20261216_140909_775852/` e il codice utilizza i job group `optimized_export_`. L'esecuzione baseline corrispondente è `outputs/baseline/sample_20261216_135215_394096/`. Entrambe le ultime applicazioni locali hanno superato la validazione aggregata e il confronto esatto degli export eseguito nel notebook 05.
 
 **Cella 10:** stampa la lineage completa e il riepilogo delle partizioni; si veda la Sezione 4.
 
@@ -114,7 +114,7 @@ La lineage dell'optimized mostra entrambi gli RDD interamente in cache al moment
 
 ## 5. Validazione e deployment AWS
 
-Gli ultimi controlli aggregati coincidono con quelli del baseline e le lineage finali contengono ancora otto e cinque dipendenze di shuffle distinte. Il precedente confronto indipendente degli export del sample ha confermato l’equivalenza esatta, indipendentemente dall’ordine dei record e dal numero di file. Rieseguire [Results Validation](05_results_validation_IT.md) per gli ultimi export locali. L’implementazione Scala e il benchmark AWS restano invariati.
+Gli ultimi controlli aggregati coincidono con quelli del baseline e le lineage finali contengono ancora otto e cinque dipendenze di shuffle distinte. Il confronto indipendente degli ultimi export del sample ha confermato l’equivalenza esatta, indipendentemente dall’ordine dei record e dal numero di file; si veda [Results Validation](05_results_validation_IT.md). L’implementazione Scala e il benchmark AWS restano invariati.
 
 ### Deployment Scala
 

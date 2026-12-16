@@ -7,7 +7,7 @@
 
 ## 1. Objective and method
 
-Verify exact equality between baseline and optimized outputs, as required by the [exam project instructions](../readmes/project.md). The notebook uses five Python cells for the sample comparison and a sixth cell to inspect the distributed full-dataset validation report. No local Spark session is required.
+Verify exact equality between baseline and optimized outputs, as required by the [exam project instructions](../readmes/project.md). The notebook uses four Python cells: execution selection, JSON Lines loading and normalization, exact sample comparison, and inspection of the distributed full-dataset validation report. No local Spark session is required.
 
 The notebook selects the latest `sample_*` or `run_*` directory for each implementation, checks `_SUCCESS` for each output, reads all `part-*` files, parses JSON Lines and recursively normalizes Scala tuple objects (`_1`, `_2`, …) to the same representation as Python lists. Duplicate keys are rejected. Each comparison against Python Baseline checks expected cardinality, missing and extra keys, and exact value equality independently of record order and partitioning.
 
@@ -15,8 +15,8 @@ The notebook selects the latest `sample_*` or `run_*` directory for each impleme
 
 | Implementation | Run directory |
 |---|---|
-| Python Baseline | `sample_20261216_092958_703315` |
-| Python Optimized | `sample_20261216_093450_295482` |
+| Python Baseline | `sample_20261216_135215_394096` |
+| Python Optimized | `sample_20261216_140909_775852` |
 | Scala Baseline — local | `run_20261216_094339_584285` |
 | Scala Optimized — local | `run_20261216_094620_930014` |
 | Scala Baseline — AWS | `run_20261216_101025_872304` |
@@ -31,7 +31,7 @@ The notebook selects the latest `sample_*` or `run_*` directory for each impleme
 | `final_mobility` | 1,276 | 5/5 | 0 / 0 | 0 |
 | **Total** | **80,088** | **15/15** | **0 / 0** | **0** |
 
-The executed notebook confirms all 15 comparisons passed (five candidates against Python Baseline for each of the three datasets), corresponding to 400,440 candidate key-value comparisons. The shared sample is the fixed 75,631-trip development subset from 2023. The tests verify equivalence on this sample, not the complete year.
+The latest execution, including the new Python baseline and optimized exports, confirms all 15 comparisons passed (five candidates against Python Baseline for each of the three datasets), corresponding to 400,440 candidate key-value comparisons. The shared sample is the fixed 75,631-trip development subset from 2023. The tests verify equivalence on this sample, not the complete year.
 
 ## 4. Full-year results validation (AWS)
 
