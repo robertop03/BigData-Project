@@ -6,7 +6,7 @@
 
 ## 1. Method and configuration
 
-The analysis uses the Spark event logs of the Scala applications deployed in YARN cluster mode on AWS EMR (Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17). Original histories are retained in `event_logs/aws/sample_2023/` and `event_logs/aws/full_2023_xl/`. The portable archive `event_logs/aws/spark_events_portable.zip` contains the same decoded JSON Lines events in standard ZIP DEFLATE format, with SHA-256 hashes of the original compressed segments and decoded bytes in its manifest. The notebook verifies the decoded hashes, application IDs and successful completion without starting Spark or installing Zstandard.
+The analysis uses the Spark event logs of the Scala applications deployed in YARN cluster mode on AWS EMR (Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17). Original histories are retained in `event_logs/aws/sample_2023/` and `event_logs/aws/full_2023_xl/`. The portable archive `event_logs/aws/spark_events_portable.zip` contains the same decoded JSON Lines events in standard ZIP DEFLATE format, with SHA-256 hashes of the original compressed segments and decoded bytes in its manifest. The notebook verifies decoded hashes, event counts, application IDs and successful completion without starting Spark or installing Zstandard.
 
 | Dataset | Baseline application ID | Optimized application ID |
 |---|---|---|
@@ -60,7 +60,7 @@ Speedup = baseline time / optimized time; time reduction = (baseline time − op
 
 ## 3. DAG and shuffle operations
 
-The notebook reconstructs the stage DAGs for enriched-route and final-mobility exports, distinguishes previously available stages from executed stages and visualizes the completed-stage timelines. Shuffle-write attribution uses call sites checked against the Scala source.
+The notebook compares sample and full application duration and shuffle traffic in one figure. For the full benchmark it displays job and shuffle-writing stage tables, completed-stage timelines, and four stage DAGs: enriched-route and final-mobility exports for each mode. Colored nodes are stages executed during the job; gray nodes are referenced stages not completed during that job. Edges represent dependencies, not measured shuffle volume. Shuffle writes are attributed to operations using call sites checked against the Scala source; both datasets are tabulated, with a chart for the full benchmark.
 
 | Full benchmark operation | Baseline write (MiB) | Optimized write (MiB) |
 |---|---:|---:|
@@ -77,7 +77,7 @@ For the full runs, the enriched-routes export job decreases from 1,119.104 to 52
 
 ## 4. Task distribution and memory trade-offs
 
-The longest full baseline stage (S15, dropoff mapping/aggregation) lasts 273.03 s; the longest optimized stage (S15, combined mobility events) lasts 386.07 s, including the first scan/cache-related work. In the latter, the task median is 0.02 s, p95 5.05 s and maximum 204.47 s. These long tails suggest imbalance or other delays, not conclusive evidence of data skew. Several optimized join stages are much shorter than their baseline counterparts.
+The notebook reports the median, 95th percentile and maximum task durations for the five longest stages of each full run. CPU, executor run time, GC and spill are reported in the application-level table rather than in a separate chart. The longest full baseline stage (S15, dropoff mapping/aggregation) lasts 273.03 s; the longest optimized stage (S15, combined mobility events) lasts 386.07 s, including the first scan/cache-related work. In the latter, the task median is 0.02 s, p95 5.05 s and maximum 204.47 s. These long tails suggest imbalance or other delays, not conclusive evidence of data skew. Several optimized join stages are much shorter than their baseline counterparts.
 
 The optimized full run uses `MEMORY_AND_DISK_SER` for `validTrips` and `MEMORY_AND_DISK` for `zoneMobility`. GC summed over tasks increases from 62.64 to 128.48 s; this is consistent with increased memory-management work but does not isolate its cause. Both successful runs show zero shuffle spill and zero unsuccessful task attempts. Zero shuffle spill does not establish that no persisted block used disk. Event logs do not establish a complete cache-hit rate.
 

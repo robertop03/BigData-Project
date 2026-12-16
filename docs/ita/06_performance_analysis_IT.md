@@ -6,7 +6,7 @@
 
 ## 1. Method and configuration
 
-L'analisi usa gli event log delle applicazioni Scala in YARN cluster mode su AWS EMR (Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17). Le history originali sono conservate in `event_logs/aws/sample_2023/` e `event_logs/aws/full_2023_xl/`. L'archivio portabile `event_logs/aws/spark_events_portable.zip` conserva gli stessi eventi JSON Lines decompressi, in formato ZIP DEFLATE standard, con manifest SHA-256 dei segmenti compressi originali e dei byte decodificati. Il notebook verifica gli hash dei byte decodificati, gli ID delle applicazioni e la conclusione corretta senza avviare Spark o installare Zstandard.
+L'analisi usa gli event log delle applicazioni Scala in YARN cluster mode su AWS EMR (Spark 4.1.1-amzn-0, Scala 2.13.17, Java 17). Le history originali sono conservate in `event_logs/aws/sample_2023/` e `event_logs/aws/full_2023_xl/`. L'archivio portabile `event_logs/aws/spark_events_portable.zip` conserva gli stessi eventi JSON Lines decompressi, in formato ZIP DEFLATE standard, con manifest SHA-256 dei segmenti compressi originali e dei byte decodificati. Il notebook verifica gli hash dei byte decodificati, il numero di eventi, gli ID delle applicazioni e la conclusione corretta senza avviare Spark o installare Zstandard.
 
 | Dataset | Application ID baseline | Application ID optimized |
 |---|---|---|
@@ -60,7 +60,7 @@ Speedup = tempo baseline / tempo optimized; riduzione del tempo = (tempo baselin
 
 ## 3. DAG and shuffle operations
 
-Il notebook ricostruisce i DAG degli stage dei job di export enriched routes e final mobility, distingue gli stage già disponibili da quelli eseguiti e visualizza le timeline degli stage completati. Le scritture di shuffle sono attribuite ai call site verificati nel sorgente Scala.
+Il notebook confronta durata e traffico di shuffle di sample e full in un unico grafico composto. Per il benchmark completo mostra le tabelle dei job e degli stage con shuffle write, le timeline degli stage completati e quattro DAG: export enriched routes e final mobility per ciascuna modalità. I nodi colorati indicano gli stage eseguiti durante il job, quelli grigi gli stage referenziati ma non completati durante quel job. Le frecce indicano dipendenze, non volumi di shuffle. Le scritture di shuffle sono attribuite alle operazioni tramite i call site verificati nel sorgente Scala: tabelle per entrambi i dataset e grafico per il full.
 
 | Operazione full | Baseline write (MiB) | Optimized write (MiB) |
 |---|---:|---:|
@@ -77,7 +77,7 @@ Il job di export enriched routes full, comprensivo del lavoro a monte necessario
 
 ## 4. Task distribution and memory trade-offs
 
-Lo stage più lungo della baseline full (S15, mapping/aggregazione dropoff) dura 273,03 s; quello dell'optimized (S15, eventi di mobilità unificati) dura 386,07 s, includendo il lavoro di prima scansione/cache. In quest'ultimo i task hanno mediana 0,02 s, p95 5,05 s e massimo 204,47 s. Le code lunghe indicano un possibile sbilanciamento o altre cause di ritardo, non dimostrano da sole data skew. Diversi stage di join optimized sono molto più brevi dei corrispondenti baseline.
+Il notebook mostra mediana, 95° percentile e massimo della durata dei task per i cinque stage più lunghi di ciascun run full. CPU, executor run time, GC e spill sono riportati nella tabella delle metriche applicative, senza un grafico separato. Lo stage più lungo della baseline full (S15, mapping/aggregazione dropoff) dura 273,03 s; quello dell'optimized (S15, eventi di mobilità unificati) dura 386,07 s, includendo il lavoro di prima scansione/cache. In quest'ultimo i task hanno mediana 0,02 s, p95 5,05 s e massimo 204,47 s. Le code lunghe indicano un possibile sbilanciamento o altre cause di ritardo, non dimostrano da sole data skew. Diversi stage di join optimized sono molto più brevi dei corrispondenti baseline.
 
 L'optimized full usa `MEMORY_AND_DISK_SER` per `validTrips` e `MEMORY_AND_DISK` per `zoneMobility`. Il GC cumulativo dei task cresce da 62,64 a 128,48 s: è compatibile con un maggiore costo di gestione della memoria, senza dimostrare la causa specifica. Entrambi i run riusciti hanno zero spill di shuffle e zero tentativi di task non riusciti. L'assenza di shuffle spill non dimostra l'assenza di blocchi persistiti su disco. Gli event log non permettono di misurare completamente il cache hit rate.
 
