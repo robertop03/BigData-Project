@@ -190,7 +190,6 @@ The Python job notebooks use the small sample. Notebooks 01–02 may download so
 - [x] Original benchmark event logs retained and performance analyzed.
 - [x] Full mobility results visualized and interpreted.
 - [x] Technical and AWS deployment documentation completed.
-- [ ] Prepare and send the final ZIP to the teacher at least three days before the oral exam, as specified by the course instructions.
 
 The submission should include the project source, Gradle wrapper/configuration, Dev Container and Docker files, documentation, all notebooks saved with their cells executed, the fixed development sample, lookup, original sample and full execution histories, and the portable event archive. Keep the six sample output directories, the full optimized `zone_mobility` and `final_mobility` aggregates and the small full validation report (including each `_SUCCESS` marker) in the submission ZIP so notebooks 05–07 can run offline against the saved results. These outputs are ignored by Git; explicitly include them when packaging. Direct source links are listed above; the full raw dataset and huge full enriched-route exports need not be included. Exclude credentials, private keys, debugging artifacts and transient build/container caches.
 
